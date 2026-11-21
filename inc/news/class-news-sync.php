@@ -443,28 +443,33 @@ class NewsSync
 
             $checks = 0;
             foreach ($review as $item) {
-                if ($checks >= $maxAi) {
-                    break;
-                }
+                if ($checks >= $maxAi) break;
                 $checks++;
 
                 $ok = $this->relevanceFilter->isRelevant($item);
 
                 if ($ok === null) {
-                    // AI در دسترس نیست - بر اساس امتیاز تصمیم بگیر
                     $score = $item['_filter_result']['score'] ?? 0;
                     if ($score >= 10) {
                         $item['_filter_result']['decision'] = 'publish';
+                        $item['_filter_result']['reason']   = 'AI در دسترس نبود — امتیاز >= 10';
                         $queue[] = $item;
                     }
+                    $this->newsFilter->updateFilterLog($item);
                     continue;
                 }
 
                 if ($ok) {
-                    $item['_filter_result']['decision'] = 'publish';
+                    $item['_filter_result']['decision']   = 'publish';
                     $item['_filter_result']['ai_checked'] = true;
+                    $item['_filter_result']['reason']     = 'تأیید ارتباط توسط Gemini';
                     $queue[] = $item;
+                } else {
+                    $item['_filter_result']['decision']   = 'delete';
+                    $item['_filter_result']['ai_checked'] = true;
+                    $item['_filter_result']['reason']     = 'رد شد توسط Gemini (نامرتبط)';
                 }
+                $this->newsFilter->updateFilterLog($item);
             }
             $stats['ai_checks'] = $checks;
         }
@@ -515,9 +520,7 @@ class NewsSync
     
     private function retryPendingRewrites(int $maxPublish): int
     {
-        if ($maxPublish <= 0) {
-            return 0;
-        }
+        if ($maxPublish <= 0) return 0;
 
         $pending = get_posts([
             'post_type'   => self::POST_TYPE,
@@ -528,9 +531,7 @@ class NewsSync
             'fields'      => 'ids',
         ]);
 
-        if (empty($pending)) {
-            return 0;
-        }
+        if (empty($pending)) return 0;
 
         $published = 0;
 
@@ -541,6 +542,7 @@ class NewsSync
             $sourceName      = get_post_meta($postId, '_ns_source_name', true);
 
             if (empty($originalContent)) {
+                delete_post_meta($postId, '_ns_needs_rewrite');
                 continue;
             }
 
@@ -552,23 +554,37 @@ class NewsSync
             ];
 
             $result = $this->aiRewriter->process($item);
-
-            if (!empty($result['ai_used'])) {
-                wp_update_post([
-                    'ID'           => $postId,
-                    'post_title'   => $result['title'],
-                    'post_content' => $result['content'],
-                    'post_excerpt' => $result['excerpt'],
-                    'post_status'  => 'publish',
-                ]);
-
-                delete_post_meta($postId, '_ns_needs_rewrite');
-                delete_post_meta($postId, '_ns_original_content');
-                delete_post_meta($postId, '_ns_original_title');
-
-                $this->aiRewriter->logFinal($postId, $result);
-                $published++;
+            if (empty($result['ai_used'])) {
+                continue;
             }
+
+            $content     = \NextSafar\Api\Services\ImageManager::stripImagesFromContent($result['content']);
+            $publishable = AIRewriter::isPublishable($result);
+
+            wp_update_post([
+                'ID'           => $postId,
+                'post_title'   => wp_strip_all_tags($result['title']),
+                'post_content' => wp_kses_post($content),
+                'post_excerpt' => sanitize_textarea_field($result['excerpt'] ?? ''),
+                'post_status'  => $publishable ? 'publish' : 'draft',
+            ]);
+
+            delete_post_meta($postId, '_ns_needs_rewrite');
+            delete_post_meta($postId, '_ns_original_content');
+            delete_post_meta($postId, '_ns_original_title');
+
+            // ✅ رفع باگ «AI: ❌»
+            AIRewriter::persistAiMeta($postId, $result);
+
+            if ($publishable) {
+                update_post_meta($postId, '_ns_filter_decision', 'publish');
+                delete_post_meta($postId, '_ns_quality_draft');
+                $published++;
+            } else {
+                update_post_meta($postId, '_ns_quality_draft', '1');
+            }
+
+            $this->aiRewriter->logFinal($postId, $result);
         }
 
         return $published;
@@ -580,7 +596,6 @@ class NewsSync
     
     private function saveNews(array $item, int &$publishBudget, int &$draftBudget, bool $aiOn): array
     {
-        // بررسی تکراری دوباره
         if ($this->duplicateChecker->isDuplicate($item)) {
             return ['status' => 'skipped', 'ai_used' => false];
         }
@@ -597,7 +612,7 @@ class NewsSync
             }
         }
 
-        $title = $processed['title'] ?? ($item['title'] ?? '');
+        $title   = $processed['title'] ?? ($item['title'] ?? '');
         $content = $processed['content'] ?? ($item['content'] ?? '');
         $excerpt = $processed['excerpt'] ?? ($item['excerpt'] ?? '');
 
@@ -605,7 +620,6 @@ class NewsSync
             return ['status' => 'skipped', 'ai_used' => false];
         }
 
-        // پاک کردن تصاویر از محتوا (تصویر جداگانه ذخیره می‌شود)
         $content = \NextSafar\Api\Services\ImageManager::stripImagesFromContent($content);
 
         $slug = sanitize_title($title);
@@ -613,10 +627,10 @@ class NewsSync
             $slug .= '-' . time();
         }
 
-        // AI موفق = publish، در غیر این صورت = draft
-        $postStatus = ($aiOk || !$aiOn) ? 'publish' : 'draft';
+        // ✅ انتشار فقط با بازنویسی موفق AI و کیفیت >= آستانه
+        $publishable = $aiOk && AIRewriter::isPublishable($processed ?? []);
+        $postStatus  = $publishable ? 'publish' : 'draft';
 
-        // بررسی budget
         if ($postStatus === 'publish' && $publishBudget <= 0) {
             $postStatus = 'draft';
         } elseif ($postStatus === 'draft' && $draftBudget <= 0) {
@@ -638,32 +652,32 @@ class NewsSync
             return ['status' => 'failed', 'ai_used' => false];
         }
 
-        // Save meta
         update_post_meta($postId, '_ns_source_url', esc_url_raw($item['link'] ?? ''));
         update_post_meta($postId, '_ns_source_name', sanitize_text_field($item['source_name'] ?? ''));
         update_post_meta($postId, '_ns_source_group', sanitize_text_field($item['source_group'] ?? ''));
         update_post_meta($postId, '_ns_original_guid', sanitize_text_field($item['guid'] ?? ''));
         update_post_meta($postId, '_ns_fetch_type', sanitize_text_field($item['fetch_type'] ?? 'unknown'));
-        update_post_meta($postId, '_ns_ai_used', $aiOk ? '1' : '0');
         update_post_meta($postId, '_ns_fetched_at', current_time('mysql'));
 
-        // اگر draft است و AI موفق نبود، برای بازنویسی بعدی علامت بزن
-        if ($postStatus === 'draft' && !$aiOk) {
+        // ✅ متای فیلتر + AI
+        NewsFilter::persistToPost($postId, $item);
+        AIRewriter::persistAiMeta($postId, $processed ?? ['ai_used' => false]);
+
+        if (!$aiOk) {
             update_post_meta($postId, '_ns_needs_rewrite', '1');
             update_post_meta($postId, '_ns_original_content', wp_kses_post($item['content'] ?? ''));
             update_post_meta($postId, '_ns_original_title', sanitize_text_field($item['title'] ?? ''));
+        } elseif (!$publishable) {
+            update_post_meta($postId, '_ns_quality_draft', '1');
         }
 
-        // Featured image
         $featured = $item['image'] ?? '';
         if (!empty($featured)) {
             \NextSafar\Api\Services\ImageManager::setFeaturedImage($postId, $featured, $item['fetch_type'] ?? 'api');
         }
 
-        // علامت‌گذاری در duplicate table
         $this->duplicateChecker->markAsSaved($item, $postId);
 
-        // لاگ AI
         if ($processed) {
             $this->aiRewriter->logFinal($postId, $processed);
         }

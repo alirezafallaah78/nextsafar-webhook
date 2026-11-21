@@ -96,9 +96,11 @@
 
         // ✅ هر درخواست = یک منبع؛ progress واقعی per-source
         async runFetchQueue() {
-            let guard = 0;
+            const started = Date.now();
+            let lastCursor = -1;
+            let lastName = '';
 
-            while (guard++ < 80) {
+            while (Date.now() - started < 300000) {
                 let data = null;
                 try {
                     const res = await this.ajax('nextsafar_news_fetch_step', {}, 120000);
@@ -119,14 +121,18 @@
                     const idx = data.source_cursor || 0;
                     const tot = data.source_total || 0;
 
+                    // فقط وقتی پیشرفت واقعی تغییر کرد لاگ بزن (رفع اسپم)
                     if (data.source_error) {
                         this.log(`⚠️ [${idx}/${tot}] ${label}: ${data.source_error}`, 'warning');
-                    } else {
+                    } else if (idx !== lastCursor || label !== lastName) {
                         this.log(`📡 [${idx}/${tot}] ${label} — ${data.source_count || 0} خبر`, 'info');
                     }
+                    lastCursor = idx;
+                    lastName = label;
 
                     $('#progress-bar').css('width', (data.progress_percent || 0) + '%');
-                    await new Promise((r) => setTimeout(r, 250));
+                    const wait = data.busy ? 3000 : 1500; // ✅ backoff
+                    await new Promise((r) => setTimeout(r, wait));
                     continue;
                 }
 
@@ -134,7 +140,7 @@
                 return;
             }
 
-            this.log('❌ دریافت منابع بیش از حد طول کشید.', 'error');
+            this.log('❌ دریافت منابع بیش از حد طول کشید (۵ دقیقه).', 'error');
             this.resetSyncButton();
         },
 

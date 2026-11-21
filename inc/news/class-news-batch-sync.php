@@ -228,7 +228,7 @@ class NewsBatchSync
         }
 
         if (!nextsafar_acquire_lock('ns_news_fetch_step', 120)) {
-            return self::fetchProgress($state); // یک step دیگر در جریان است
+            return self::fetchProgress($state) + ['busy' => true];
         }
 
         nextsafar_refresh_lock(self::LOCK_KEY, self::LOCK_TTL);
@@ -272,6 +272,7 @@ class NewsBatchSync
 
         $state['source_cursor']    = $cursor + 1;
         $state['last_source']      = $name;
+        $state['last_step_at']     = time();
         $state['source_results'][] = [
             'name'  => $name,
             'count' => count($items),
@@ -392,6 +393,17 @@ class NewsBatchSync
     /** ✅ fallback پس‌زمینه: یک منبع در هر اجرای cron */
     public static function cronFetchStep(): void
     {
+        $state = get_option(self::STATE_KEY);
+        $last  = (int) ($state['last_step_at'] ?? 0);
+
+        // ✅ اگر AJAX تازه یک step اجرا کرده، cron فقط بعداً چک کند
+        if ($state && ($state['status'] ?? '') === 'running' && (time() - $last) < 15) {
+            if (($state['phase'] ?? '') === 'fetching') {
+                wp_schedule_single_event(time() + 10, self::FETCH_HOOK);
+            }
+            return;
+        }
+
         $r = self::runFetchStep();
         if (($r['phase'] ?? '') === 'fetching') {
             wp_schedule_single_event(time() + 5, self::FETCH_HOOK);
@@ -561,12 +573,12 @@ class NewsBatchSync
         }
 
         $processed = null;
-        $aiOk      = false;
+        $aiOk = false;
 
         if ($aiOn) {
             try {
                 $processed = $aiRewriter->process($item);
-                $aiOk      = !empty($processed['ai_used']);
+                $aiOk = !empty($processed['ai_used']);
             } catch (\Throwable $e) {
                 error_log('⚠️ [NewsBatchSync] AI rewrite failed: ' . $e->getMessage());
             }
@@ -587,7 +599,8 @@ class NewsBatchSync
             $slug .= '-' . time();
         }
 
-        $postStatus = ($aiOk || !$aiOn) ? 'publish' : 'draft';
+        $publishable = $aiOk && AIRewriter::isPublishable($processed ?? []);
+        $postStatus  = $publishable ? 'publish' : 'draft';
 
         $postId = wp_insert_post([
             'post_type'    => 'travelnews',
@@ -609,13 +622,17 @@ class NewsBatchSync
         update_post_meta($postId, '_ns_source_group', sanitize_text_field($item['source_group'] ?? ''));
         update_post_meta($postId, '_ns_original_guid', sanitize_text_field($item['guid'] ?? ''));
         update_post_meta($postId, '_ns_fetch_type', sanitize_text_field($item['fetch_type'] ?? 'unknown'));
-        update_post_meta($postId, '_ns_ai_used', $aiOk ? '1' : '0');
         update_post_meta($postId, '_ns_fetched_at', current_time('mysql'));
 
-        if ($postStatus === 'draft') {
+        NewsFilter::persistToPost($postId, $item);
+        AIRewriter::persistAiMeta($postId, $processed ?? ['ai_used' => false]);
+
+        if (!$aiOk) {
             update_post_meta($postId, '_ns_needs_rewrite', '1');
             update_post_meta($postId, '_ns_original_content', wp_kses_post($item['content'] ?? ''));
             update_post_meta($postId, '_ns_original_title', sanitize_text_field($item['title'] ?? ''));
+        } elseif (!$publishable) {
+            update_post_meta($postId, '_ns_quality_draft', '1');
         }
 
         $featured = $item['image'] ?? '';

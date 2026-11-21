@@ -3,7 +3,7 @@
  * Plugin Name: NextSafar Webhook
  * Plugin URI: https://github.com/alirezafallaah78/nextsafar
  * Description: پلاگین مدیریت محتوا برای پلتفرم نکست‌سفر - نسخه یکپارچه
- * Version: 1.1.0
+ * Version: 1.2.0
  * Author: Alireza Fallah
  * Author URI: https://github.com/alirezafallah-dev
  * Text Domain: nextsafar
@@ -21,7 +21,7 @@ if (!defined('ABSPATH')) exit;
 
 // ✅ کد صحیح (بدون تکرار):
 if (!defined('NEXTSAFAR_VERSION')) {
-    define('NEXTSAFAR_VERSION', '1.1.0');
+    define('NEXTSAFAR_VERSION', '1.2.0');
 }
 if (!defined('NEXTSAFAR_PATH')) {
     define('NEXTSAFAR_PATH', plugin_dir_path(__FILE__));
@@ -32,7 +32,7 @@ if (!defined('NEXTSAFAR_URL')) {
 
 // Admin Constants (برای سازگاری با کلاس‌های admin)
 if (!defined('NEXTSAFAR_ADMIN_VERSION')) {
-    define('NEXTSAFAR_ADMIN_VERSION', '1.1.0');
+    define('NEXTSAFAR_ADMIN_VERSION', '1.2.0');
 }
 if (!defined('NEXTSAFAR_ADMIN_PATH')) {
     define('NEXTSAFAR_ADMIN_PATH', NEXTSAFAR_PATH);

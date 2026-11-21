@@ -233,8 +233,8 @@
     font-size: 13px;
     line-height: 1.8;
     color: #d6dae3;
-    direction: ltr;
-    text-align: left;
+    direction: rtl;
+    text-align: right;
 }
 
 /* ── پروگرس‌بار ── */

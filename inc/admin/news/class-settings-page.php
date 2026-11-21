@@ -66,10 +66,12 @@ class NewsSettingsPage
             'max_ai_review_per_run' => get_option(NewsSync::OPT_MAX_AI_CHECKS, 2),
 
             'ai_enabled'            => get_option(NewsSync::OPT_AI_ENABLED, '0'),
+            'relevance_filter'      => get_option('nextsafar_news_relevance_filter', '1'),
+            'ai_quality_threshold'  => get_option('nextsafar_news_ai_quality_threshold', 70),
             'gemini_api_key'        => get_option('nextsafar_gemini_api_key', ''),
-            'ai_model_main'         => get_option('nextsafar_news_ai_model_main', 'gemini-3.7-flash'),
+            'ai_model_main'         => get_option('nextsafar_news_ai_model_main', 'gemini-3.8-flash'),
             'ai_model_backup1'      => get_option('nextsafar_news_ai_model_backup1', 'gemini-3.6-flash'),
-            'ai_model_backup2'      => get_option('nextsafar_news_ai_model_backup2', 'gemini-3.5-flash'),
+            'ai_model_backup2'      => get_option('nextsafar_news_ai_model_backup2', 'gemini-3.5-flash-lite'),
 
             'gnews_api_key'         => get_option('nextsafar_gnews_api_key', ''),
             'newsdata_api_key'      => get_option('nextsafar_newsdata_api_key', ''),
@@ -88,9 +90,7 @@ class NewsSettingsPage
         if (isset($post['sync_hours']) && is_array($post['sync_hours'])) {
             foreach ($post['sync_hours'] as $h) {
                 $h = (int) $h;
-                if ($h >= 0 && $h <= 23) {
-                    $hours[] = $h;
-                }
+                if ($h >= 0 && $h <= 23) $hours[] = $h;
             }
         }
         update_option(NewsSync::OPT_SCHEDULE_HOURS, $hours);
@@ -101,10 +101,12 @@ class NewsSettingsPage
         update_option(NewsSync::OPT_TIME_WINDOW, max(1, absint($post['time_window_hours'] ?? 24)));
 
         update_option(NewsSync::OPT_AI_ENABLED, isset($post['ai_enabled']) ? '1' : '0');
+        update_option('nextsafar_news_relevance_filter', isset($post['relevance_filter']) ? '1' : '0');
+        update_option('nextsafar_news_ai_quality_threshold', max(0, min(100, (int) ($post['ai_quality_threshold'] ?? 70))));
         update_option('nextsafar_gemini_api_key', sanitize_text_field($post['gemini_api_key'] ?? ''));
-        update_option('nextsafar_news_ai_model_main', sanitize_text_field($post['ai_model_main'] ?? 'gemini-3.7-flash'));
+        update_option('nextsafar_news_ai_model_main', sanitize_text_field($post['ai_model_main'] ?? 'gemini-3.8-flash'));
         update_option('nextsafar_news_ai_model_backup1', sanitize_text_field($post['ai_model_backup1'] ?? 'gemini-3.6-flash'));
-        update_option('nextsafar_news_ai_model_backup2', sanitize_text_field($post['ai_model_backup2'] ?? 'gemini-3.5-flash'));
+        update_option('nextsafar_news_ai_model_backup2', sanitize_text_field($post['ai_model_backup2'] ?? 'gemini-3.5-flash-lite'));
 
         update_option('nextsafar_news_filter_publish_threshold', (int) ($post['publish_threshold'] ?? 20));
         update_option('nextsafar_news_filter_delete_threshold', (int) ($post['delete_threshold'] ?? -10));
