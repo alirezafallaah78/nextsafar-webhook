@@ -447,6 +447,19 @@ class NewsBatchSync
 
     public static function processNextBatch(): array
     {
+        // ✅ Prevent two concurrent AJAX calls from processing the same batch twice
+        if (!nextsafar_acquire_lock('ns_news_batch_step', 300)) {
+            return ['completed' => false, 'phase' => 'processing', 'busy' => true];
+        }
+        try {
+            return self::processNextBatchInner();
+        } finally {
+            nextsafar_release_lock('ns_news_batch_step');
+        }
+    }
+
+    private static function processNextBatchInner(): array
+    {
         $state = get_option(self::STATE_KEY);
         if (!$state || ($state['status'] ?? '') !== 'running') {
             nextsafar_release_lock(self::LOCK_KEY);
@@ -502,6 +515,22 @@ class NewsBatchSync
             ];
 
             try {
+                // ✅ AI mode: verify "review" items with Gemini (parity with the cron pipeline)
+                if ($aiOn && (($item['_filter_result']['decision'] ?? 'publish') === 'review')) {
+                    $relevance = new RelevanceFilter();
+                    $relOk = $relevance->isRelevant($item);
+                    if ($relOk === false) {
+                        $duplicateChecker->markAsFiltered($item);
+                        $state['skipped']++;
+                        $detail['status'] = 'skipped';
+                        $batchDetails[] = $detail;
+                        if ($runId) {
+                            delete_transient(self::itemKey($runId, $i));
+                        }
+                        continue;
+                    }
+                }
+
                 $result = self::saveNewsItem($item, $aiOn, $aiRewriter, $duplicateChecker);
                 $detail['status'] = $result['status'];
 
@@ -599,7 +628,8 @@ class NewsBatchSync
             $slug .= '-' . time();
         }
 
-        $publishable = $aiOk && AIRewriter::isPublishable($processed ?? []);
+        // ✅ AI off → publish directly; AI on → quality gate
+        $publishable = $aiOn ? ($aiOk && AIRewriter::isPublishable($processed ?? [])) : true;
         $postStatus  = $publishable ? 'publish' : 'draft';
 
         $postId = wp_insert_post([
@@ -627,7 +657,7 @@ class NewsBatchSync
         NewsFilter::persistToPost($postId, $item);
         AIRewriter::persistAiMeta($postId, $processed ?? ['ai_used' => false]);
 
-        if (!$aiOk) {
+        if ($aiOn && !$aiOk) {
             update_post_meta($postId, '_ns_needs_rewrite', '1');
             update_post_meta($postId, '_ns_original_content', wp_kses_post($item['content'] ?? ''));
             update_post_meta($postId, '_ns_original_title', sanitize_text_field($item['title'] ?? ''));

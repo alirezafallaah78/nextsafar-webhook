@@ -173,13 +173,13 @@ class RSSFetcher
                 continue;
             }
 
-            $content = $item->get_content();
+            $content = (string) $item->get_content();
             $taken++;
             $items[] = [
-                'title'        => $this->cleanText($item->get_title()),
+                'title'        => $this->cleanText((string) $item->get_title()),
                 'content'      => $this->cleanHtml($content),
-                'excerpt'      => $this->extractExcerpt($item->get_description(), $content),
-                'link'         => $item->get_link(),
+                'excerpt'      => $this->extractExcerpt((string) $item->get_description(), $content),
+                'link'         => (string) $item->get_link(),
                 'pub_date'     => $pubDate,
                 'source_name'  => $sourceName,
                 'source_group' => 'rss',

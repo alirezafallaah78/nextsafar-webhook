@@ -41,19 +41,29 @@ class DuplicateChecker
 
         $unique = [];
         $seenInBatch = [];
+        $seenList = [];
 
         foreach ($newsItems as $item) {
-            // Level 1: بررسی URL و Title در همین batch
-            $urlHash = md5($this->normalizeUrl($item['link'] ?? ''));
-            $titleHash = md5($this->normalizeTitle($item['title'] ?? ''));
+            $normUrl   = $this->normalizeUrl($item['link'] ?? '');
+            $normTitle = $this->normalizeTitle($item['title'] ?? '');
 
-            if (isset($seenInBatch[$urlHash]) || isset($seenInBatch[$titleHash])) {
+            // ✅ Skip junk items with neither URL nor title (avoids md5('') collisions)
+            if ($normUrl === '' && $normTitle === '') {
+                continue;
+            }
+
+            // Level 1: بررسی URL و Title در همین batch
+            $urlHash   = $normUrl !== '' ? md5($normUrl) : null;
+            $titleHash = $normTitle !== '' ? md5($normTitle) : null;
+
+            if (($urlHash !== null && isset($seenInBatch[$urlHash]))
+                || ($titleHash !== null && isset($seenInBatch[$titleHash]))) {
                 error_log("🔍 [Duplicate] Batch duplicate skipped: " . mb_substr($item['title'] ?? '', 0, 50));
                 continue;
             }
 
             // Level 2: بررسی تشابه fuzzy در همین batch
-            if ($this->isSimilarInBatch($item, array_values($seenInBatch))) {
+            if ($this->isSimilarInBatch($item, $seenList)) {
                 error_log("🔍 [Duplicate] Fuzzy duplicate skipped: " . mb_substr($item['title'] ?? '', 0, 50));
                 continue;
             }
@@ -63,8 +73,9 @@ class DuplicateChecker
                 continue;
             }
 
-            $seenInBatch[$urlHash] = $item;
-            $seenInBatch[$titleHash] = $item;
+            if ($urlHash !== null)   $seenInBatch[$urlHash] = true;
+            if ($titleHash !== null) $seenInBatch[$titleHash] = true;
+            $seenList[] = $item;
             $unique[] = $item;
         }
 

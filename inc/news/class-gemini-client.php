@@ -103,6 +103,14 @@ class GeminiClient
         return false;
     }
 
+    public static function isBackgroundContext(): bool
+    {
+        return (defined('DOING_CRON') && DOING_CRON)
+            || (defined('DOING_AJAX') && DOING_AJAX)
+            || (defined('WP_CLI') && WP_CLI)
+            || PHP_SAPI === 'cli';
+    }
+
     private function rateLimitWait(): bool
     {
         $delay = RateLimiter::secondsUntilAllowed('gemini', self::MIN_REQUEST_INTERVAL);
@@ -112,7 +120,7 @@ class GeminiClient
             return true;
         }
 
-        if (defined('DOING_CRON') && DOING_CRON) {
+        if (self::isBackgroundContext()) {
             $sleep = min($delay, self::MIN_REQUEST_INTERVAL);
             if ($sleep > 0.05) usleep((int) ($sleep * 1000000));
             RateLimiter::markRequest('gemini');
@@ -162,7 +170,8 @@ class GeminiClient
             ],
         ];
 
-        $attempt = 0;
+        $attempt   = 0;
+        $httpTries = 0;
 
         while (true) {
             $response = wp_remote_post($url, [
@@ -203,6 +212,13 @@ class GeminiClient
                     $this->retryAfter = min(120, max(5, (float) $m[1]));
                 }
                 $this->lastError = 'HTTP 429: ' . $msg;
+                if (self::isBackgroundContext() && $httpTries < self::MAX_HTTP_RETRIES) {
+                    $httpTries++;
+                    $wait = min(30, max(5, (int) $this->retryAfter));
+                    error_log("⏳ [GeminiClient] HTTP 429 — retry {$httpTries}/" . self::MAX_HTTP_RETRIES . " (wait {$wait}s, model {$model})");
+                    sleep($wait);
+                    continue;
+                }
                 return null;
             }
 
@@ -210,6 +226,13 @@ class GeminiClient
                 $err = json_decode($raw, true);
                 $this->retryAfter = ($code === 503) ? 60 : 30;
                 $this->lastError  = "HTTP {$code}: " . ($err['error']['message'] ?? mb_substr($raw, 0, 200));
+                if (self::isBackgroundContext() && $httpTries < self::MAX_HTTP_RETRIES) {
+                    $httpTries++;
+                    $wait = ($code === 503) ? 10 * $httpTries : 5 * $httpTries;
+                    error_log("⏳ [GeminiClient] HTTP {$code} — retry {$httpTries}/" . self::MAX_HTTP_RETRIES . " (wait {$wait}s, model {$model})");
+                    sleep($wait);
+                    continue;
+                }
                 return null;
             }
 

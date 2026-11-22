@@ -58,7 +58,7 @@ class NewsSettingsPage
     public static function getSettings(): array
     {
         return array(
-            'news_auto'             => get_option(NewsSync::OPT_AUTO_ENABLED, '0'),
+            'news_auto'             => get_option(NewsSync::OPT_AUTO_ENABLED, '1'),
             'sync_hours'            => get_option(NewsSync::OPT_SCHEDULE_HOURS, array(8, 12, 18)),
             'time_window_hours'     => get_option(NewsSync::OPT_TIME_WINDOW, 24),
             'max_publish_per_run'   => get_option(NewsSync::OPT_MAX_PUBLISH, 5),

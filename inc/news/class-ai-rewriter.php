@@ -17,7 +17,7 @@ class AIRewriter
     public const MAX_FAILS = 5;
     public const COOLDOWN_MINUTES = 10;
     public const SIMILARITY_MAX = 85.0;
-    public const LATIN_RATIO_MAX = 0.25;
+    public const LATIN_RATIO_MAX = 0.35;
 
     public static function qualityThreshold(): int
     {
@@ -84,7 +84,7 @@ class AIRewriter
                 $result['quality_notes'] = (string) ($rewritten['quality_notes'] ?? '');
                 $this->resetFailCount();
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             $newCount = $this->incrementFailCount();
             error_log("⚠️ [AIRewriter] خطا ({$newCount}/" . self::MAX_FAILS . '): ' . $e->getMessage());
             if ($newCount >= self::MAX_FAILS && !$this->isDisabled()) {
@@ -152,7 +152,11 @@ class AIRewriter
                 continue;
             }
 
-            $quality = isset($res['quality_score']) ? (int) $res['quality_score'] : 50;
+            // ✅ If the model omits quality_score, do NOT block publishing.
+            $rawQuality = $res['quality_score'] ?? ($res['quality'] ?? null);
+            $quality = ($rawQuality === null || $rawQuality === '')
+                ? max(self::qualityThreshold(), 75)
+                : (int) $rawQuality;
             $quality = max(0, min(100, $quality));
 
             $res['content'] = $this->addSourceLink($res['content'], $item['link'] ?? '', $item['source_name'] ?? '');

@@ -35,10 +35,18 @@ class RelevanceFilter
         $models = GeminiClient::getModelChain();
         if (empty($models)) return null;
 
+        // ✅ Prefer Lite models for the cheap YES/NO check (high free quota),
+        //    so the daily Flash budget stays available for full rewrites.
+        usort($models, static function ($a, $b) {
+            $la = stripos($a, 'lite') !== false ? 0 : 1;
+            $lb = stripos($b, 'lite') !== false ? 0 : 1;
+            return $la <=> $lb;
+        });
+
         foreach ($models as $model) {
             $answer = $client->sendRequest($prompt, [
                 'temperature'   => 0.1,
-                'max_tokens'    => 200,
+                'max_tokens'    => 1024,
                 'response_mime' => 'text/plain',
                 'model'         => $model,
             ]);

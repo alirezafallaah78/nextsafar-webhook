@@ -251,6 +251,9 @@ class NewsSync
 
     public static function runRetry(): void
     {
+        if (get_option(self::OPT_AUTO_ENABLED, '1') !== '1') {
+            return;
+        }
         if (get_option(self::OPT_AI_ENABLED, '0') !== '1') {
             return;
         }
@@ -319,6 +322,25 @@ class NewsSync
        ======================================================================== */
     
     private function doSync(): array
+    {
+        // ✅ Atomic lock — prevents concurrent cron / manual runs (like the old plugin)
+        if (!nextsafar_acquire_lock('news_sync', 600)) {
+            self::log('🔒 [NewsSync] Sync already running — skipping');
+            return $this->buildResult([
+                'fetched_rss'=>0,'fetched_api'=>0,'total_fetched'=>0,'duplicates'=>0,
+                'filtered_out'=>0,'created'=>0,'drafts'=>0,'updated'=>0,'failed'=>0,
+                'ai_used'=>0,'ai_checks'=>0,'retry_rewrites'=>0,'errors'=>['locked'],
+            ]);
+        }
+
+        try {
+            return $this->doSyncInner();
+        } finally {
+            nextsafar_release_lock('news_sync');
+        }
+    }
+
+    private function doSyncInner(): array
     {
         $window = max(1, (int) get_option(self::OPT_TIME_WINDOW, 24));
         $maxPub = max(0, (int) get_option(self::OPT_MAX_PUBLISH, 5));
@@ -413,7 +435,19 @@ class NewsSync
             $passed = $this->newsFilter->filterItems($unique);
         } catch (\Throwable $e) {
             error_log('❌ [NewsSync] Filter failed: ' . $e->getMessage());
-            $passed = $unique;
+            // ✅ Emergency fallback — attach a filter result so items are not lost
+            $passed = [];
+            foreach ($unique as $item) {
+                try {
+                    $r = $this->newsFilter->analyzeItem($item);
+                } catch (\Throwable $e2) {
+                    $r = ['score'=>0,'decision'=>'review','reason'=>'Emergency fallback','positive_matches'=>[],'negative_matches'=>[],'ai_checked'=>false];
+                }
+                $item['_filter_result'] = $r;
+                if (($r['decision'] ?? 'delete') !== 'delete') {
+                    $passed[] = $item;
+                }
+            }
         }
 
         $stats['filtered_out'] = count($unique) - count($passed);
@@ -627,8 +661,9 @@ class NewsSync
             $slug .= '-' . time();
         }
 
-        // ✅ انتشار فقط با بازنویسی موفق AI و کیفیت >= آستانه
-        $publishable = $aiOk && AIRewriter::isPublishable($processed ?? []);
+        // ✅ AI on  → publish only after successful rewrite + quality gate
+        // ✅ AI off → publish directly (old-plugin behavior, budget still applies)
+        $publishable = $aiOn ? ($aiOk && AIRewriter::isPublishable($processed ?? [])) : true;
         $postStatus  = $publishable ? 'publish' : 'draft';
 
         if ($postStatus === 'publish' && $publishBudget <= 0) {
@@ -663,7 +698,7 @@ class NewsSync
         NewsFilter::persistToPost($postId, $item);
         AIRewriter::persistAiMeta($postId, $processed ?? ['ai_used' => false]);
 
-        if (!$aiOk) {
+        if ($aiOn && !$aiOk) {
             update_post_meta($postId, '_ns_needs_rewrite', '1');
             update_post_meta($postId, '_ns_original_content', wp_kses_post($item['content'] ?? ''));
             update_post_meta($postId, '_ns_original_title', sanitize_text_field($item['title'] ?? ''));
