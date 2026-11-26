@@ -92,11 +92,15 @@
         },
         success: (response) => {
           if (response.success) {
+            const menusTree =
+              this.config.allMenus && this.config.allMenus.length
+                ? this.config.allMenus
+                : response.data.menus;
             this.renderSettings(
               roleSlug,
               roleData,
               response.data.settings,
-              response.data.menus,
+              menusTree,
             );
             this.isDirty = false;
           } else {
@@ -273,6 +277,7 @@
         CONTENT: "محتوا",
         APPEARANCE: "ظاهر",
         MANAGEMENT: "مدیریت",
+        GENERATORS: "تولید محتوا",
         PLUGINS: "پلاگین‌ها",
       };
 
@@ -287,7 +292,7 @@
       }
 
       // مرتب‌سازی بر اساس ترتیب دلخواه
-      const order = ["اصلی", "محتوا", "ظاهر", "مدیریت", "پلاگین‌ها", "سایر"];
+      const order = ["اصلی", "محتوا", "ظاهر", "مدیریت", "تولید محتوا", "پلاگین‌ها", "سایر"];
       const sorted = {};
       for (const key of order) {
         if (categories[key]) {

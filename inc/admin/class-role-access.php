@@ -144,27 +144,14 @@ class NextSafar_Role_Access {
         // محدودیت فقط وقتی اعمال می‌شود که ادمین صریحاً ذخیره کند
     }
 
-    /**
-     * 🎯 اطمینان از لود شدن منوهای وردپرس
-     * این متد را قبل از دسترسی به $menu و $submenu صدا بزنید
-     */
     private function ensure_menus_loaded() {
         global $menu, $submenu;
 
-        // اگر منوها از قبل لود شده‌اند، برگرد
-        if ( ! empty( $menu ) ) {
-            return;
+        // در AJAX هوک admin_menu اجرا نشده؛ یک‌بار اجرایش کن تا همه‌ی منوها (core + افزونه‌ها + NextSafar) ثبت شوند
+        if ( ( wp_doing_ajax() || is_admin() ) && ! did_action( 'admin_menu' ) ) {
+            do_action( 'admin_menu' );
         }
 
-        // در AJAX، گاهی منوها لود نشده‌اند. شبیه‌سازی می‌کنیم.
-        if ( wp_doing_ajax() || is_admin() ) {
-            // فراخوانی مجدد admin_menu hook با priority پایین برای اطمینان از لود منوها
-            if ( ! did_action( 'admin_menu' ) ) {
-                do_action( 'admin_menu' );
-            }
-        }
-
-        // اگر هنوز لود نشدند، fallback استفاده کن
         if ( empty( $menu ) ) {
             require_once ABSPATH . 'wp-admin/includes/menu.php';
         }
@@ -175,6 +162,8 @@ class NextSafar_Role_Access {
      * ترتیب: اصلی → محتوا (شامل پست تایپ‌ها) → ظاهر → مدیریت → پلاگین‌ها
      */
     public function get_all_menus() {
+        $this->ensure_menus_loaded();
+
         $all_menus  = array();
         $seen_slugs = array();
 
@@ -226,7 +215,14 @@ class NextSafar_Role_Access {
         }
 
         // ──────────────────────────────────────────
-        // ۶. پلاگین‌ها (آخر لیست) ⭐
+        // ۶. تولید محتوا (تولید پست + اخبار) ⭐
+        // ──────────────────────────────────────────
+        foreach ( $this->get_generators_menus( $seen_slugs ) as $menu ) {
+            $all_menus[] = $menu;
+        }
+
+        // ──────────────────────────────────────────
+        // ۷. پلاگین‌ها (آخر لیست) ⭐
         // ──────────────────────────────────────────
         foreach ( $this->get_panel_plugin_menus( $seen_slugs ) as $menu ) {
             $all_menus[] = $menu;
@@ -651,46 +647,132 @@ class NextSafar_Role_Access {
     }
 
     /**
-     * 📌 پلاگین‌های خارجی - آخر لیست
+     * 📌 تولید محتوا: تولید پست + اخبار (بخش GENERATORS)
+     */
+    private function get_generators_menus( &$seen_slugs ) {
+        global $submenu;
+        $generators = array();
+
+        $defs = array(
+            'nextsafar-post-generator' => array( 'title' => 'تولید پست', 'icon' => 'dashicons-upload' ),
+            'nextsafar-news'           => array( 'title' => 'اخبار', 'icon' => 'dashicons-rss' ),
+        );
+
+        foreach ( $defs as $page_slug => $def ) {
+            $slug = 'admin.php?page=' . $page_slug;
+            if ( isset( $seen_slugs[ $slug ] ) ) {
+                continue;
+            }
+
+            $submenus = array();
+            if ( ! empty( $submenu[ $page_slug ] ) && is_array( $submenu[ $page_slug ] ) ) {
+                foreach ( $submenu[ $page_slug ] as $sub ) {
+                    if ( empty( $sub[0] ) || empty( $sub[2] ) ) {
+                        continue;
+                    }
+                    $sub_slug = $sub[2];
+                    if ( strpos( $sub_slug, '.php' ) === false && strpos( $sub_slug, '?' ) === false ) {
+                        $sub_slug = 'admin.php?page=' . $sub_slug;
+                    }
+                    if ( $sub_slug === $slug ) {
+                        continue; // زیرمنوی هم‌نام با والد را تکرار نکن
+                    }
+                    $submenus[] = array(
+                        'slug'       => $sub_slug,
+                        'title'      => wp_strip_all_tags( $sub[0] ),
+                        'capability' => ! empty( $sub[1] ) ? $sub[1] : 'manage_options',
+                    );
+                }
+            }
+
+            $generators[] = array(
+                'slug'       => $slug,
+                'title'      => $def['title'],
+                'capability' => 'manage_options',
+                'icon'       => $def['icon'],
+                'type'       => 'panel',
+                'section'    => 'GENERATORS',
+                'submenus'   => $submenus,
+            );
+            $seen_slugs[ $slug ] = true;
+        }
+
+        return $generators;
+    }
+
+    /**
+     * 📌 پلاگین‌های خارجی - آخر لیست (خواندن مستقیم از رجیستری منوی وردپرس)
+     * مستقل از کش external_menus تا در AJAX هم Yoast/LiteSpeed/… دیده شوند.
      */
     private function get_panel_plugin_menus( &$seen_slugs ) {
-        $plugin_menus = array();
+        $this->ensure_menus_loaded();
+        global $menu, $submenu;
 
-        $core = nextsafar();
-        if ( ! $core->external_menus || ! method_exists( $core->external_menus, 'get_plugin_menus' ) ) {
+        $plugin_menus = array();
+        if ( empty( $menu ) || ! is_array( $menu ) ) {
             return $plugin_menus;
         }
 
-        $sidebar_plugins = $core->external_menus->get_plugin_menus();
+        $core_slugs = array(
+            'index.php', 'edit.php', 'upload.php', 'link-manager.php', 'edit-comments.php',
+            'themes.php', 'plugins.php', 'users.php', 'tools.php', 'options-general.php',
+            'edit.php?post_type=page', 'user-new.php', 'profile.php', 'user-edit.php',
+        );
 
-        foreach ( $sidebar_plugins as $plugin ) {
-            $slug = '';
-
-            if ( ! empty( $plugin['page_slug'] ) ) {
-                $slug = $plugin['page_slug'];
-            } elseif ( ! empty( $plugin['raw_slug'] ) ) {
-                $slug = $plugin['raw_slug'];
+        foreach ( $menu as $item ) {
+            if ( empty( $item[0] ) || empty( $item[2] ) ) {
+                continue;
+            }
+            if ( isset( $item[4] ) && strpos( $item[4], 'wp-menu-separator' ) !== false ) {
+                continue;
+            }
+            $slug = $item[2];
+            if ( isset( $seen_slugs[ $slug ] ) ) {
+                continue;
+            }
+            if ( in_array( $slug, $core_slugs, true ) ) {
+                continue; // منوهای core در بخش‌های خودشان هستند
+            }
+            if ( strpos( $slug, 'nextsafar' ) !== false ) {
+                continue; // صفحات داخلی NextSafar / GENERATORS جدا مدیریت می‌شوند
+            }
+            if ( strpos( $slug, 'post_type=' ) !== false || strpos( $slug, 'taxonomy=' ) !== false ) {
+                continue; // CPT / taxonomy در بخش محتوا هستند
             }
 
-            if ( empty( $slug ) || isset( $seen_slugs[ $slug ] ) ) {
-                continue;
+            $title      = trim( preg_replace( '/\s*\d+\s*$/', '', wp_strip_all_tags( $item[0] ) ) );
+            $capability = ! empty( $item[1] ) ? $item[1] : 'manage_options';
+            $icon       = ( ! empty( $item[6] ) && strpos( $item[6], 'dashicons-' ) === 0 ) ? $item[6] : 'dashicons-admin-generic';
+
+            $submenus = array();
+            if ( ! empty( $submenu[ $slug ] ) && is_array( $submenu[ $slug ] ) ) {
+                foreach ( $submenu[ $slug ] as $sub ) {
+                    if ( empty( $sub[0] ) || empty( $sub[2] ) ) {
+                        continue;
+                    }
+                    $submenus[] = array(
+                        'slug'       => $sub[2],
+                        'title'      => wp_strip_all_tags( $sub[0] ),
+                        'capability' => ! empty( $sub[1] ) ? $sub[1] : $capability,
+                    );
+                }
             }
 
             $plugin_menus[] = array(
                 'slug'       => $slug,
-                'title'      => $plugin['title'],
-                'capability' => isset( $plugin['capability'] ) ? $plugin['capability'] : 'manage_options',
-                'icon'       => isset( $plugin['icon'] ) ? $plugin['icon'] : 'dashicons-admin-generic',
+                'title'      => $title,
+                'capability' => $capability,
+                'icon'       => $icon,
                 'type'       => 'plugin',
-                'section'    => 'PLUGINS', // ⭐ آخر لیست
-                'submenus'   => array(),
+                'section'    => 'PLUGINS',
+                'submenus'   => $submenus,
             );
             $seen_slugs[ $slug ] = true;
         }
 
         return $plugin_menus;
     }
-
+    
     /**
      * CPT های سفارشی که در منو نیستند
      */
