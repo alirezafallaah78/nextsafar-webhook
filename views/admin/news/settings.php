@@ -50,7 +50,7 @@ $render_select = function ($name, $current) use ($models, $model_names) {
         <?php wp_nonce_field('nextsafar_news_settings'); ?>
 
         <div class="ns-card">
-            <h2>🤖 دریافت خودکار</h2>
+            <h2>دریافت خودکار</h2>
             <div class="ns-toggle-row">
                 <div class="ns-toggle-info">
                     <div class="ns-toggle-label">فعال‌سازی دریافت خودکار اخبار</div>
@@ -64,7 +64,7 @@ $render_select = function ($name, $current) use ($models, $model_names) {
         </div>
 
         <div class="ns-card">
-            <h2>🕐 زمان‌بندی دریافت</h2>
+            <h2>زمان‌بندی دریافت</h2>
             <div class="ns-hours-grid">
                 <?php for ($i = 0; $i < 24; $i++) :
                     $checked = in_array($i, (array) $s('sync_hours', array()), true); ?>
@@ -77,7 +77,7 @@ $render_select = function ($name, $current) use ($models, $model_names) {
         </div>
 
         <div class="ns-card">
-            <h2>📦 بودجه و محدودیت هر اجرا</h2>
+            <h2>بودجه و محدودیت هر اجرا</h2>
             <div class="ns-form-row">
                 <label for="time_window_hours">بازه زمانی خبر (ساعت):</label>
                 <input type="number" min="1" max="168" id="time_window_hours" name="time_window_hours"
@@ -101,7 +101,7 @@ $render_select = function ($name, $current) use ($models, $model_names) {
         </div>
 
         <div class="ns-card">
-            <h2>🧠 هوش مصنوعی Gemini</h2>
+            <h2>هوش مصنوعی Gemini</h2>
 
             <div class="ns-toggle-row">
                 <div class="ns-toggle-info">
@@ -164,7 +164,7 @@ $render_select = function ($name, $current) use ($models, $model_names) {
         </div>
 
         <div class="ns-card">
-            <h2>🎚️ آستانه‌های فیلتر امتیاز</h2>
+            <h2>آستانه‌های فیلتر امتیاز</h2>
             <div class="ns-form-row">
                 <label for="publish_threshold">آستانه انتشار:</label>
                 <input type="number" id="publish_threshold" name="publish_threshold"
@@ -179,7 +179,7 @@ $render_select = function ($name, $current) use ($models, $model_names) {
 
         <div class="ns-submit-row">
             <button type="submit" name="save_news_settings" class="button button-primary button-large">
-                💾 ذخیره تنظیمات
+                ذخیره تنظیمات
             </button>
         </div>
     </form>
@@ -187,7 +187,7 @@ $render_select = function ($name, $current) use ($models, $model_names) {
     <form method="post" action="">
         <?php wp_nonce_field('nextsafar_news_settings'); ?>
         <div class="ns-card">
-            <h2>🔑 کلیدهای API منابع خبری</h2>
+            <h2>کلیدهای API منابع خبری</h2>
             <div class="ns-form-row">
                 <label for="gnews_api_key">GNews API Key:</label>
                 <input type="password" id="gnews_api_key" name="gnews_api_key"
@@ -222,7 +222,7 @@ $render_select = function ($name, $current) use ($models, $model_names) {
     </form>
 
     <div class="ns-card">
-        <h2>📡 تست منابع RSS</h2>
+        <h2>تست منابع RSS</h2>
         <div class="ns-test-row">
             <button type="button" class="button ns-test-btn" data-service="rss">🔌 تست اولین منبع RSS فعال</button>
             <span class="ns-test-result" data-service="rss"></span>

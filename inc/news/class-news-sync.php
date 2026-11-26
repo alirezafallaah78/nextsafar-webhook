@@ -103,10 +103,9 @@ class NewsSync
             return;
         }
 
-        // Hourly tick - هر ساعت چک می‌کند آیا زمان اجرای sync است یا نه
         if (!wp_next_scheduled(self::HOURLY_HOOK)) {
-            wp_schedule_event(time() + 60, 'hourly', self::HOURLY_HOOK);
-            self::log('📅 [NewsSync] Hourly cron scheduled');
+            wp_schedule_event(self::nextLocalTopOfHour(), 'hourly', self::HOURLY_HOOK);
+            self::log('📅 [NewsSync] Hourly cron scheduled (top of hour, site timezone)');
         }
 
         // Retry cron - هر 15 دقیقه اخبار در حال انتظار را بازنویسی می‌کند
@@ -136,7 +135,18 @@ class NewsSync
     /* ========================================================================
        Hourly Tick - هر ساعت اجرا می‌شود
        ======================================================================== */
-    
+    /**
+     * ✅ timestamp رأس ساعت بعدی به وقتِ سایت (نه UTC) — برای ایران (+03:30) هم درست است
+     */
+    private static function nextLocalTopOfHour(): int
+    {
+        $tz   = wp_timezone();
+        $now  = new \DateTime('now', $tz);
+        $next = clone $now;
+        $next->setTime(((int) $now->format('H')) + 1, 0, 0);
+        return $next->getTimestamp();
+    }
+
     public static function runHourlyTick(): void
     {
         if (get_option(self::OPT_AUTO_ENABLED, '1') !== '1') {
@@ -150,21 +160,16 @@ class NewsSync
             return;
         }
 
-        $currentHourKey = wp_date('Y-m-d-H');
-        if (get_transient(self::LAST_RUN_KEY) === $currentHourKey) {
+        if (get_transient(self::LAST_RUN_KEY) === wp_date('Y-m-d-H')) {
             return;
         }
-
-        set_transient(self::LAST_RUN_KEY, $currentHourKey, HOUR_IN_SECONDS);
 
         @ini_set('max_execution_time', 300);
         @ini_set('memory_limit', '256M');
 
-        $ok = self::runCron();
+        $ok = self::runCron(); // runCron خودش ساعت را mark می‌کند
 
-        // ✅ اگر شکست خورد، قفل ساعت را بردار و یک تلاش مجدد ۱۵ دقیقه بعد زمان‌بندی کن
         if (!$ok) {
-            delete_transient(self::LAST_RUN_KEY);
             if (!wp_next_scheduled(self::CRON_HOOK)) {
                 wp_schedule_single_event(time() + 15 * MINUTE_IN_SECONDS, self::CRON_HOOK);
             }
@@ -191,27 +196,22 @@ class NewsSync
             return;
         }
 
-        $currentHourKey = wp_date('Y-m-d-H');
-        if (get_transient(self::LAST_RUN_KEY) === $currentHourKey) {
+        if (get_transient(self::LAST_RUN_KEY) === wp_date('Y-m-d-H')) {
             return;
         }
 
-        // ✅ قفل اتمیک ۳ دقیقه‌ای — جایگزین set_transient با متغیر تعریف‌نشده
         if (!nextsafar_acquire_lock('news_missed_check', 180)) {
             return;
         }
 
-        // اگر در wp-cron.php هست، مستقیم اجرا کن
         if (defined('DOING_CRON') && DOING_CRON) {
             self::log('🕐 [NewsSync] اجرای مستقیم cron از دست رفته');
-            set_transient(self::LAST_RUN_KEY, $currentHourKey, HOUR_IN_SECONDS);
             @ini_set('max_execution_time', 300);
             @ini_set('memory_limit', '256M');
-            self::runCron();
+            self::runCron(); // mark می‌کند
             return;
         }
 
-        // در غیر این صورت، schedule کن
         self::log('🕐 [NewsSync] schedule کردن cron فوری');
         if (!wp_next_scheduled(self::CRON_HOOK)) {
             wp_schedule_single_event(time() + 5, self::CRON_HOOK);
@@ -225,6 +225,19 @@ class NewsSync
     
     public static function runCron(): bool
     {
+        // ✅ در یک ساعتِ تنظیمی، فقط یک‌بار اجرا شو (مسیرهای tick / fallback / retry همگی از اینجا رد می‌شوند)
+        $hours    = array_map('intval', (array) get_option(self::OPT_SCHEDULE_HOURS, [8, 14, 20]));
+        $nowHour  = (int) wp_date('H');
+        $hourKey  = wp_date('Y-m-d-H');
+        $inWindow = in_array($nowHour, $hours, true);
+
+        if ($inWindow) {
+            if (get_transient(self::LAST_RUN_KEY) === $hourKey) {
+                return true; // این ساعت قبلاً اجرا شده
+            }
+            set_transient(self::LAST_RUN_KEY, $hourKey, HOUR_IN_SECONDS);
+        }
+
         $sync = new self();
 
         try {
@@ -245,6 +258,9 @@ class NewsSync
             return true;
         } catch (\Throwable $e) {
             error_log('❌ [NewsSync] Cron ناموفق: ' . $e->getMessage());
+            if ($inWindow) {
+                delete_transient(self::LAST_RUN_KEY); // اجازهٔ تلاش مجدد
+            }
             return false;
         }
     }
@@ -656,10 +672,8 @@ class NewsSync
 
         $content = \NextSafar\Api\Services\ImageManager::stripImagesFromContent($content);
 
-        $slug = sanitize_title($title);
-        if ($this->slugExists($slug)) {
-            $slug .= '-' . time();
-        }
+        // ✅ اسلاگ انگلیسی از عنوان اصلی منبع (نه عنوان فارسی AI)
+        $slug = $this->buildEnglishSlug($item, $title);
 
         // ✅ AI on  → publish only after successful rewrite + quality gate
         // ✅ AI off → publish directly (old-plugin behavior, budget still applies)
@@ -693,6 +707,7 @@ class NewsSync
         update_post_meta($postId, '_ns_original_guid', sanitize_text_field($item['guid'] ?? ''));
         update_post_meta($postId, '_ns_fetch_type', sanitize_text_field($item['fetch_type'] ?? 'unknown'));
         update_post_meta($postId, '_ns_fetched_at', current_time('mysql'));
+        update_post_meta($postId, '_ns_original_title', sanitize_text_field($item['title'] ?? ''));
 
         // ✅ متای فیلتر + AI
         NewsFilter::persistToPost($postId, $item);
@@ -706,10 +721,13 @@ class NewsSync
             update_post_meta($postId, '_ns_quality_draft', '1');
         }
 
-        $featured = $item['image'] ?? '';
-        if (!empty($featured)) {
-            \NextSafar\Api\Services\ImageManager::setFeaturedImage($postId, $featured, $item['fetch_type'] ?? 'api');
-        }
+        // ✅ تصویر شاخص با زنجیره fallback: تصویر فید → تصویر محتوا → og:image صفحه منبع
+        \NextSafar\Api\Services\ImageManager::assignNewsImage(
+            $postId,
+            $item,
+            $item['content'] ?? '',
+            $item['fetch_type'] ?? 'api'
+        );
 
         $this->duplicateChecker->markAsSaved($item, $postId);
 
@@ -745,6 +763,43 @@ class NewsSync
             $slug,
             self::POST_TYPE
         ));
+    }
+
+    /**
+     * ✅ ساخت اسلاگ انگلیسی: عنوان اصلی منبع → مسیر URL منبع → fallback
+     */
+    private function buildEnglishSlug(array $item, string $fallbackTitle): string
+    {
+        $slug = sanitize_title((string) ($item['title'] ?? ''));
+
+        if (!$this->isAsciiSlug($slug)) {
+            $path = (string) parse_url((string) ($item['link'] ?? ''), PHP_URL_PATH);
+            $base = basename(trim($path, '/'));
+            $base = preg_replace('/\.(html?|php|aspx?)$/i', '', $base);
+            $cand = sanitize_title($base);
+            if ($this->isAsciiSlug($cand)) {
+                $slug = $cand;
+            }
+        }
+
+        if (!$this->isAsciiSlug($slug)) {
+            $slug = 'news-' . time();
+        }
+
+        if (strlen($slug) > 90) {
+            $slug = rtrim(substr($slug, 0, 90), '-');
+        }
+
+        if ($this->slugExists($slug)) {
+            $slug .= '-' . wp_rand(100, 999);
+        }
+
+        return $slug;
+    }
+
+    private function isAsciiSlug(string $slug): bool
+    {
+        return (bool) preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug);
     }
 
     private function buildResult(array $stats): array

@@ -197,7 +197,7 @@ class DestinationSync extends BaseSync
             }
 
             // Wikipedia thumbnail
-            if (!empty($info['thumbnail']) && !has_post_thumbnail($post_id)) {
+            if (\NextSafar\Api\Services\ImageManager::postImagesEnabled() && !empty($info['thumbnail']) && !has_post_thumbnail($post_id)) {
                 \NextSafar\Api\Services\ImageManager::setFeaturedImage($post_id, $info['thumbnail'], 'wikipedia');
             }
 

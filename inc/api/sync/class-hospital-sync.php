@@ -207,10 +207,10 @@ protected function enrichWithWikidata(int $post_id, array $data): void
 
         // Image from Wikipedia or Wikidata
         $image_url = $info['thumbnail'] ?? $wikidata['image'] ?? '';
-        if (!empty($image_url) && !has_post_thumbnail($post_id)) {
+        if (\NextSafar\Api\Services\ImageManager::postImagesEnabled() && !empty($image_url) && !has_post_thumbnail($post_id)) {
             \NextSafar\Api\Services\ImageManager::setFeaturedImage($post_id, $image_url, 'wikipedia');
         }
-
+        
         error_log("✅ [HospitalSync] Wikidata enriched for #{$post_id}");
 
     } catch (\Throwable $e) {

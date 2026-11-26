@@ -189,6 +189,10 @@ abstract class BaseSync
      */
     protected function saveFeaturedImage(int $post_id, array $data): void
     {
+        // ✅ دانلود تصویر شاخص برای پست‌های تولیدی غیرفعال است
+        if (!ImageManager::postImagesEnabled()) {
+            return;
+        }
         if (!empty($data['images'][0]) && !has_post_thumbnail($post_id)) {
             ImageManager::setFeaturedImage($post_id, $data['images'][0], 'api');
         }

@@ -27,10 +27,21 @@ class ImageManager
     public const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
     /** Allowed image extensions */
-    public const ALLOWED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+    public const ALLOWED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'];
 
     /** Download timeout in seconds */
     public const DOWNLOAD_TIMEOUT = 30;
+
+    /**
+     * ✅ آیا دانلود تصویر برای «پست‌های تولیدی» (هتل/مقصد/رستوران/بیمارستان/فرودگاه و سینک انبوه) فعال است؟
+     *    پیش‌فرض: غیرفعال — این پست‌ها هیچ عکسی دریافت نمی‌کنند.
+     *    سیستم اخبار مستقل است و تحت تأثیر این گزینه قرار نمی‌گیرد.
+     *    برای فعال‌سازی مجدد: update_option('nextsafar_post_images_enabled', '1')
+     */
+    public static function postImagesEnabled(): bool
+    {
+        return get_option('nextsafar_post_images_enabled', '0') === '1';
+    }
 
     /* ========================================================================
        Set Featured Image
@@ -38,6 +49,7 @@ class ImageManager
 
     public static function setFeaturedImage(int $post_id, string $image_url, string $source = 'api'): bool
     {
+        $image_url = self::normalizeUrl($image_url);
         if (empty($image_url) || !self::isValidImageUrl($image_url)) {
             return false;
         }
@@ -61,6 +73,7 @@ class ImageManager
                 set_post_thumbnail($post_id, $attachment_id);
                 update_post_meta($post_id, '_ns_featured_image_source', sanitize_text_field($source));
                 update_post_meta($post_id, '_ns_featured_image_url', esc_url_raw($image_url));
+                self::decorateAttachment($attachment_id, $post_id);
                 self::log("🖼️ [ImageManager] Featured set for #{$post_id} (attachment #{$attachment_id})");
                 return true;
             }
@@ -105,6 +118,10 @@ public static function stripImagesFromContent(string $content): string
 
     public static function fillGallery(int $post_id, array $images, string $meta_key = '_hotel_gallery', int $max = 8): int
     {
+        // ✅ گالری برای پست‌های تولیدی غیرفعال است
+        if (!self::postImagesEnabled()) {
+            return 0;
+        }
         $max        = max(1, min(20, $max));
         $total_cap  = 20; // ✅ سقف کل گالری (قبلاً بی‌نهایت رشد می‌کرد)
         $source_key = $meta_key . '_sources';
@@ -229,15 +246,109 @@ public static function stripImagesFromContent(string $content): string
      */
     public static function extractFirstImage(string $content): ?string
     {
-        // Match img src
-        if (preg_match('/<img[^>]+src=["\']([^"\']+)["\']/i', $content, $m)) {
-            return $m[1];
+        if ($content === '') {
+            return null;
         }
-        // Match figure data-url
+
+        // ✅ همه تگ‌های img — پشتیبانی از lazy-load (data-src / srcset)
+        if (preg_match_all('/<img\b[^>]*>/i', $content, $tags)) {
+            foreach ($tags[0] as $tag) {
+                foreach (['data-src', 'data-lazy-src', 'data-original', 'data-srcset', 'srcset', 'src'] as $attr) {
+                    if (preg_match('/\b' . $attr . '\s*=\s*["\']([^"\']+)["\']/i', $tag, $m)) {
+                        $val = trim($m[1]);
+                        if (stripos($attr, 'srcset') !== false) {
+                            $val = trim(explode(',', $val)[0]);
+                            $val = trim(explode(' ', $val)[0]);
+                        }
+                        $url = self::normalizeUrl($val);
+                        if ($url !== '' && self::looksLikeImage($url)) {
+                            return $url;
+                        }
+                    }
+                }
+            }
+        }
+
         if (preg_match('/<figure[^>]+data-url=["\']([^"\']+)["\']/i', $content, $m)) {
-            return $m[1];
+            $u = self::normalizeUrl($m[1]);
+            if ($u !== '') {
+                return $u;
+            }
         }
         return null;
+    }
+
+    protected static function normalizeUrl(string $url): string
+    {
+        $url = trim($url);
+        if ($url === '' || stripos($url, 'data:') === 0) {
+            return '';
+        }
+        if (str_starts_with($url, '//')) {
+            $url = 'https:' . $url;
+        }
+        return $url;
+    }
+
+    protected static function looksLikeImage(string $url): bool
+    {
+        if ($url === '' || stripos($url, 'data:') === 0) {
+            return false;
+        }
+        foreach (['placeholder', 'spacer', 'pixel', 'blank', 'loading', 'lazy'] as $bad) {
+            if (stripos($url, $bad) !== false) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    protected static function decorateAttachment(int $attachment_id, int $post_id): void
+    {
+        $parent = get_post($post_id);
+        if (!$parent) {
+            return;
+        }
+        $title = wp_strip_all_tags((string) $parent->post_title);
+        if ($title === '') {
+            return;
+        }
+        wp_update_post(['ID' => $attachment_id, 'post_title' => $title]);
+        update_post_meta($attachment_id, '_wp_attachment_image_alt', $title);
+    }
+
+    public static function assignNewsImage(int $post_id, array $item, string $original_content = '', string $source = 'api'): bool
+    {
+        if (has_post_thumbnail($post_id)) {
+            return true;
+        }
+
+        $candidates = [];
+        if (!empty($item['image'])) {
+            $candidates[] = (string) $item['image'];
+        }
+        if ($original_content !== '') {
+            $ci = self::extractFirstImage($original_content);
+            if ($ci) {
+                $candidates[] = $ci;
+            }
+        }
+
+        foreach (array_unique(array_filter($candidates)) as $url) {
+            if (self::setFeaturedImage($post_id, $url, $source)) {
+                return true;
+            }
+        }
+
+        if (!empty($item['link'])) {
+            $og = self::fetchOgImage((string) $item['link']);
+            if ($og && self::setFeaturedImage($post_id, $og, 'og')) {
+                return true;
+            }
+        }
+
+        self::log("⚠️ [ImageManager] No image available for news #{$post_id}");
+        return false;
     }
 
     protected static function fetchOgImage(string $url): ?string
@@ -367,7 +478,23 @@ public static function stripImagesFromContent(string $content): string
         remove_filter('http_request_args', $filter, 10);
 
         if (is_wp_error($tmp)) {
-            return $tmp;
+            $resp = wp_safe_remote_get($url, [
+                'timeout'     => self::DOWNLOAD_TIMEOUT,
+                'redirection' => 3,
+                'headers'     => self::browserHeaders(),
+            ]);
+            if (is_wp_error($resp)) {
+                return $tmp;
+            }
+            $body = wp_remote_retrieve_body($resp);
+            if ($body === '' || strlen($body) > self::MAX_FILE_SIZE) {
+                return new WP_Error('image_download_failed', 'Empty or oversized image body');
+            }
+            $tmp = wp_tempnam($url);
+            if (!$tmp) {
+                return new WP_Error('temp_file', 'Cannot create temp file');
+            }
+            file_put_contents($tmp, $body);
         }
 
         $size = @filesize($tmp);
@@ -406,7 +533,18 @@ public static function stripImagesFromContent(string $content): string
      */
     protected static function isSafeRemoteUrl(string $url): bool
     {
+        static $cache = [];
         $url = trim($url);
+        if (isset($cache[$url])) {
+            return $cache[$url];
+        }
+        $ok = self::computeSafeRemoteUrl($url);
+        $cache[$url] = $ok;
+        return $ok;
+    }
+
+    protected static function computeSafeRemoteUrl(string $url): bool
+    {
         if ($url === '' || !filter_var($url, FILTER_VALIDATE_URL)) {
             return false;
         }
@@ -460,15 +598,15 @@ public static function stripImagesFromContent(string $content): string
      */
     protected static function isValidImageUrl(string $url): bool
     {
+        $url = self::normalizeUrl($url);
         if (!self::isSafeRemoteUrl($url)) {
             return false;
         }
-        $path = parse_url($url, PHP_URL_PATH);
-        if (!empty($path)) {
-            $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
-            if (!empty($ext) && !in_array($ext, self::ALLOWED_EXTENSIONS, true)) {
-                return false;
-            }
+        $path = (string) parse_url($url, PHP_URL_PATH);
+        $ext  = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        $bad  = ['html', 'htm', 'php', 'asp', 'aspx', 'jsp', 'cgi', 'json', 'xml', 'css', 'js'];
+        if ($ext !== '' && in_array($ext, $bad, true)) {
+            return false;
         }
         return true;
     }

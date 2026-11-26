@@ -264,23 +264,50 @@ class RSSFetcher
 
     private function extractFirstImage($item): ?string
     {
-        // تلاش برای گرفتن از enclosure
-        $enclosure = $item->get_enclosure();
-        if ($enclosure && $enclosure->get_type() && strpos($enclosure->get_type(), 'image') !== false) {
-            return $enclosure->get_link();
+        // ✅ همه enclosureها (media:content / media:thumbnail) — نه فقط اولی
+        $enclosures = $item->get_enclosures();
+        if (is_array($enclosures)) {
+            foreach ($enclosures as $enc) {
+                $thumb = $enc->get_thumbnail();
+                if (!empty($thumb)) {
+                    return $this->normalizeImageUrl($thumb);
+                }
+            }
+            foreach ($enclosures as $enc) {
+                $type = (string) $enc->get_type();
+                $link = (string) $enc->get_link();
+                if ($link === '') {
+                    continue;
+                }
+                if (stripos($type, 'image') !== false || preg_match('/\.(jpe?g|png|webp|gif|avif)(\?|$)/i', $link)) {
+                    return $this->normalizeImageUrl($link);
+                }
+            }
         }
 
-        if ($enclosure && $enclosure->get_thumbnail()) {
-            return $enclosure->get_thumbnail();
+        // ✅ استخراج از محتوا با پشتیبانی lazy-load
+        $content = (string) $item->get_content();
+        $img = \NextSafar\Api\Services\ImageManager::extractFirstImage($content);
+        if ($img) {
+            return $img;
         }
 
-        // استخراج از محتوا
-        $content = $item->get_content();
-        if (preg_match('/<img[^>]+src=["\']([^"\']+)["\']/i', $content, $m)) {
-            return $m[1];
+        $desc = (string) $item->get_description();
+        $img = \NextSafar\Api\Services\ImageManager::extractFirstImage($desc);
+        if ($img) {
+            return $img;
         }
 
         return null;
+    }
+
+    private function normalizeImageUrl(string $url): string
+    {
+        $url = trim($url);
+        if (str_starts_with($url, '//')) {
+            $url = 'https:' . $url;
+        }
+        return $url;
     }
 
     private function extractVideo(string $content): string

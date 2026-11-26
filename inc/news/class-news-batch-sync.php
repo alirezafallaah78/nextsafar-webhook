@@ -623,10 +623,8 @@ class NewsBatchSync
 
         $content = \NextSafar\Api\Services\ImageManager::stripImagesFromContent($content);
 
-        $slug = sanitize_title($title);
-        if (self::slugExists($slug)) {
-            $slug .= '-' . time();
-        }
+        // ✅ اسلاگ انگلیسی از عنوان اصلی منبع (نه عنوان فارسی AI)
+        $slug = self::buildEnglishSlug($item, $title);
 
         // ✅ AI off → publish directly; AI on → quality gate
         $publishable = $aiOn ? ($aiOk && AIRewriter::isPublishable($processed ?? [])) : true;
@@ -653,6 +651,7 @@ class NewsBatchSync
         update_post_meta($postId, '_ns_original_guid', sanitize_text_field($item['guid'] ?? ''));
         update_post_meta($postId, '_ns_fetch_type', sanitize_text_field($item['fetch_type'] ?? 'unknown'));
         update_post_meta($postId, '_ns_fetched_at', current_time('mysql'));
+        update_post_meta($postId, '_ns_original_title', sanitize_text_field($item['title'] ?? ''));
 
         NewsFilter::persistToPost($postId, $item);
         AIRewriter::persistAiMeta($postId, $processed ?? ['ai_used' => false]);
@@ -665,10 +664,13 @@ class NewsBatchSync
             update_post_meta($postId, '_ns_quality_draft', '1');
         }
 
-        $featured = $item['image'] ?? '';
-        if (!empty($featured)) {
-            \NextSafar\Api\Services\ImageManager::setFeaturedImage($postId, $featured, $item['fetch_type'] ?? 'api');
-        }
+        // ✅ تصویر شاخص با زنجیره fallback: تصویر فید → تصویر محتوا → og:image صفحه منبع
+        \NextSafar\Api\Services\ImageManager::assignNewsImage(
+            $postId,
+            $item,
+            $item['content'] ?? '',
+            $item['fetch_type'] ?? 'api'
+        );
 
         $duplicateChecker->markAsSaved($item, $postId);
 
@@ -788,6 +790,44 @@ class NewsBatchSync
             $slug
         ));
     }
+
+        /**
+     * ✅ ساخت اسلاگ انگلیسی: عنوان اصلی منبع → مسیر URL منبع → fallback
+     */
+    private static function buildEnglishSlug(array $item, string $fallbackTitle): string
+    {
+        $slug = sanitize_title((string) ($item['title'] ?? ''));
+
+        if (!self::isAsciiSlug($slug)) {
+            $path = (string) parse_url((string) ($item['link'] ?? ''), PHP_URL_PATH);
+            $base = basename(trim($path, '/'));
+            $base = preg_replace('/\.(html?|php|aspx?)$/i', '', $base);
+            $cand = sanitize_title($base);
+            if (self::isAsciiSlug($cand)) {
+                $slug = $cand;
+            }
+        }
+
+        if (!self::isAsciiSlug($slug)) {
+            $slug = 'news-' . time();
+        }
+
+        if (strlen($slug) > 90) {
+            $slug = rtrim(substr($slug, 0, 90), '-');
+        }
+
+        if (self::slugExists($slug)) {
+            $slug .= '-' . wp_rand(100, 999);
+        }
+
+        return $slug;
+    }
+
+    private static function isAsciiSlug(string $slug): bool
+    {
+        return (bool) preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug);
+    }
+
 }
 
 // ✅ ثبت cron فاز دریافت + AJAXهای مربوطه

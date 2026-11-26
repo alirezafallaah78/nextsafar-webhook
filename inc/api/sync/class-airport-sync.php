@@ -203,12 +203,12 @@ class AirportSync extends BaseSync
             }
 
             // Wikipedia thumbnail (if no featured image)
-            if (!empty($info['thumbnail']) && !has_post_thumbnail($post_id)) {
+            if (\NextSafar\Api\Services\ImageManager::postImagesEnabled() && !empty($info['thumbnail']) && !has_post_thumbnail($post_id)) {
                 \NextSafar\Api\Services\ImageManager::setFeaturedImage($post_id, $info['thumbnail'], 'wikipedia');
             }
 
             // Wikidata image (fallback to Wikipedia)
-            if (!empty($wikidata['image']) && !has_post_thumbnail($post_id)) {
+            if (\NextSafar\Api\Services\ImageManager::postImagesEnabled() && !empty($wikidata['image']) && !has_post_thumbnail($post_id)) {
                 \NextSafar\Api\Services\ImageManager::setFeaturedImage($post_id, $wikidata['image'], 'wikidata');
             }
 

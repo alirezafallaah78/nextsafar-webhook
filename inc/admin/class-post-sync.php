@@ -554,7 +554,7 @@ class PostSync
         $images = $d['images'] ?? [];
         if (!empty($images)) {
             // Featured image
-            if (!has_post_thumbnail($pid)) {
+            if (ImageManager::postImagesEnabled() && !has_post_thumbnail($pid)) {
                 try {
                     ImageManager::setFeaturedImage($pid, $images[0], 'api');
                     $applied[] = 'featured_image';
