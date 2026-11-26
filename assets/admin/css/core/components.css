@@ -1153,7 +1153,11 @@ Buttons, Panels, Tables, Forms, Modals, Icons
   background: var(--ns-primary-light-3, rgba(67, 171, 255, 0.1));
   color: var(--ns-primary, #43abff);
   border-color: var(--ns-primary, #43abff);
-  transform: translateY(-1px);
+}
+
+.screen-options-btn:hover .topbar-icon {
+  color: var(--ns-primary, #43abff);
+  transition: all var(--ns-tr, 0.2s ease);
 }
 
 .screen-options-btn .topbar-icon {
@@ -1165,45 +1169,74 @@ Buttons, Panels, Tables, Forms, Modals, Icons
 .screen-options-dropdown {
   position: absolute;
   top: calc(100% + 8px);
-  left: 0;
+  left: 0; /* fallback */
+  inset-inline-start: auto;
+  inset-inline-end: 0; /* RTL: هم‌تراز لبه‌ی چپ دکمه، رو به داخل صفحه باز می‌شود */
+  width: 320px;
+  max-width: calc(100vw - 32px);
   background: var(--ns-surface, #ffffff);
   border: 1px solid var(--ns-border, #e5e7eb);
-  border-radius: 12px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.12);
-  min-width: 320px;
-  max-width: 400px;
-  display: none;
-  z-index: 10000;
+  border-radius: var(--ns-radius, 12px);
+  box-shadow: var(--ns-shadow-lg, 0 8px 32px rgba(0, 0, 0, 0.12));
+  z-index: 1000;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-8px);
+  transition: all var(--ns-tr, 0.2s ease);
   overflow: hidden;
-  animation: slideDown 0.2s ease;
 }
 
-@keyframes slideDown {
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.screen-options-dropdown.open {
-  display: block;
+.screen-options-dropdown.is-open {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
 }
 
 .screen-options-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 14px 16px;
   border-bottom: 1px solid var(--ns-border, #e5e7eb);
-  background: var(--ns-bg, #f9fafb);
+  background: var(--ns-bg-sec, #f8fafc);
+}
+
+.screen-options-header-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  background: var(--ns-primary-light-2, #e8f5fe);
+  color: var(--ns-primary-dark, #3384c6);
+  border-radius: 8px;
+}
+
+.screen-options-header-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.screen-options-header-text strong {
   font-size: 14px;
-  color: var(--ns-text, #111827);
+  font-weight: 700;
+  color: var(--ns-text-strong, #0f172a);
+}
+
+.screen-options-page-name {
+  font-size: 11px;
+  color: var(--ns-text-muted, #6b7280);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .screen-options-content {
   padding: 16px;
-  max-height: 500px;
+  max-height: min(60vh, 480px);
   overflow-y: auto;
 }
 
@@ -1217,24 +1250,71 @@ Buttons, Panels, Tables, Forms, Modals, Icons
   font-size: 13px;
 }
 
-/* استایل داخلی فرم */
-.nextsafar-screen-options-form fieldset {
-  border: none;
-  padding: 0;
+.screen-options-spinner {
+  width: 22px;
+  height: 22px;
+  border: 3px solid var(--ns-border, #e5e7eb);
+  border-top-color: var(--ns-primary, #43abff);
+  border-radius: 50%;
+  animation: nextsafarScreenOptionsSpin 0.8s linear infinite;
+}
+
+@keyframes nextsafarScreenOptionsSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── فرم تنظیمات ── */
+.nextsafar-screen-options-form {
   margin: 0;
 }
 
-.nextsafar-screen-options-form label {
-  cursor: pointer;
-  user-select: none;
+.screen-options-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ns-text-strong, #0f172a);
+  margin-bottom: 12px;
 }
 
-.nextsafar-screen-options-form label:hover {
-  background: var(--ns-primary-light-3, rgba(67, 171, 255, 0.05));
+.screen-options-section-title .ns-icon {
+  color: var(--ns-primary, #43abff);
+  flex-shrink: 0;
+}
+
+.screen-options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.screen-options-row > label {
+  font-size: 13px;
+  color: var(--ns-text-secondary, #475569);
+  cursor: pointer;
+}
+
+.screen-options-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .nextsafar-screen-options-form input[type="number"] {
+  width: 80px;
+  padding: 7px 10px;
+  border: 1px solid var(--ns-border-dark, #d1d5db);
+  border-radius: 8px;
+  font-size: 13px;
   font-family: inherit;
+  color: var(--ns-text, #1f2937);
+  background: #fff;
+  text-align: center;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .nextsafar-screen-options-form input[type="number"]:focus {
@@ -1243,28 +1323,205 @@ Buttons, Panels, Tables, Forms, Modals, Icons
   box-shadow: 0 0 0 3px rgba(67, 171, 255, 0.15);
 }
 
-.nextsafar-screen-options-form .button-primary {
+.nextsafar-screen-options-form select {
+  min-width: 110px;
+  padding: 7px 10px;
+  border: 1px solid var(--ns-border-dark, #d1d5db);
+  border-radius: 8px;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--ns-text, #1f2937);
+  background: #fff;
+  cursor: pointer;
+}
+
+.nextsafar-screen-options-form select:focus {
+  outline: none;
+  border-color: var(--ns-primary, #43abff);
+  box-shadow: 0 0 0 3px rgba(67, 171, 255, 0.15);
+}
+
+.screen-options-unit {
+  font-size: 12px;
+  color: var(--ns-text-muted, #6b7280);
+}
+
+.screen-options-hint {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: var(--ns-text-subtle, #9ca3af);
+  line-height: 1.8;
+}
+
+.screen-options-hint-first {
+  margin: 0 0 10px;
+}
+
+.screen-options-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.screen-options-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease;
+  margin: 0;
+}
+
+.screen-options-check:hover {
+  background: var(--ns-primary-light-3, #f0f7ff);
+}
+
+.screen-options-check input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--ns-primary, #43abff);
+  cursor: pointer;
+}
+
+.screen-options-check span {
+  font-size: 13px;
+  color: var(--ns-text, #1f2937);
+}
+
+.screen-options-submit {
+  display: block;
+  width: 100%;
+  margin-top: 16px;
+  padding: 10px 16px;
   background: var(--ns-primary, #43abff);
   color: #fff;
   border: none;
   border-radius: 8px;
-  padding: 10px 16px;
   font-size: 13px;
   font-weight: 600;
+  font-family: inherit;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.2s ease;
 }
 
-.nextsafar-screen-options-form .button-primary:hover {
+.screen-options-submit:hover {
   background: var(--ns-primary-dark, #3384c6);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(67, 171, 255, 0.3);
+  box-shadow: var(--ns-shadow-primary, 0 4px 12px rgba(67, 171, 255, 0.3));
 }
 
-.nextsafar-screen-options-form .button-primary:disabled {
+.screen-options-submit:disabled {
   opacity: 0.6;
   cursor: not-allowed;
-  transform: none;
+  box-shadow: none;
+}
+
+.screen-options-submit.is-success {
+  background: var(--ns-success, #10b981);
+}
+
+.screen-options-submit.is-error {
+  background: var(--ns-danger, #dc2626);
+}
+
+/* ── لینک‌های دسترسی سریع به تنظیمات ── */
+.screen-options-links {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.screen-options-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ns-border, #e5e7eb);
+  border-radius: 10px;
+  text-decoration: none;
+  transition: all 0.15s ease;
+}
+
+.screen-options-link:hover {
+  border-color: var(--ns-primary, #43abff);
+  background: var(--ns-primary-light-3, #f0f7ff);
+}
+
+.screen-options-link-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  background: var(--ns-primary-light-2, #e8f5fe);
+  color: var(--ns-primary-dark, #3384c6);
+  border-radius: 8px;
+}
+
+.screen-options-link-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.screen-options-link-text strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ns-text, #1f2937);
+}
+
+.screen-options-link-text small {
+  font-size: 11px;
+  color: var(--ns-text-muted, #6b7280);
+}
+
+.screen-options-note {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: var(--ns-text-subtle, #9ca3af);
+  line-height: 1.8;
+}
+
+/* ── حالت خالی / خطا ── */
+.screen-options-empty {
+  text-align: center;
+  padding: 24px 16px;
+  color: var(--ns-text-muted, #6b7280);
+}
+
+.screen-options-empty-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 12px;
+  background: var(--ns-bg-sec, #f8fafc);
+  border-radius: 12px;
+  color: var(--ns-text-subtle, #9ca3af);
+}
+
+.screen-options-empty p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ns-text-secondary, #475569);
+}
+
+.screen-options-empty small {
+  display: block;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--ns-text-subtle, #9ca3af);
+}
+
+.screen-options-empty.screen-options-error p {
+  color: var(--ns-danger-text, #b91c1c);
 }
 
 /* 🚫 مخفی کردن Screen Options پیش‌فرض وردپرس */
@@ -1278,9 +1535,7 @@ Buttons, Panels, Tables, Forms, Modals, Icons
 /* Responsive */
 @media (max-width: 768px) {
   .screen-options-dropdown {
-    min-width: 280px;
-    right: 0;
-    left: auto;
+    width: min(300px, calc(100vw - 24px));
   }
 
   .topbar-screen-options {
@@ -1292,6 +1547,53 @@ Buttons, Panels, Tables, Forms, Modals, Icons
     height: 36px;
     padding: 6px;
   }
+}
+
+/* ── 🆕 تنظیمات ویرایشگر: چیدمان ستون‌ها ── */
+.screen-options-section-gap {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ns-divider, #edf2f7);
+}
+
+.screen-options-layout {
+  display: flex;
+  gap: 8px;
+}
+
+.screen-options-layout-opt {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--ns-border-dark, #d1d5db);
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--ns-text-secondary, #475569);
+  transition: all 0.15s ease;
+  margin: 0;
+}
+
+.screen-options-layout-opt:hover {
+  border-color: var(--ns-primary, #43abff);
+}
+
+.screen-options-layout-opt input[type="radio"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--ns-primary, #43abff);
+  cursor: pointer;
+}
+
+.screen-options-layout-opt:has(input:checked) {
+  border-color: var(--ns-primary, #43abff);
+  background: var(--ns-primary-light-3, #f0f7ff);
+  color: var(--ns-primary-dark, #3384c6);
+  font-weight: 600;
 }
 
 /* ═══════════════════════════════════════════════════════════

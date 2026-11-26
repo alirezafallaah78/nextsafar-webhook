@@ -25,6 +25,9 @@ class NextSafar_Admin {
         // 🆕 AJAX برای Screen Options
         add_action('wp_ajax_nextsafar_get_screen_options', array($this, 'ajax_get_screen_options'));
         add_action('wp_ajax_nextsafar_save_dashboard_widgets', array($this, 'ajax_save_dashboard_widgets'));
+        add_action('wp_ajax_nextsafar_save_dashboard_widgets', array($this, 'ajax_save_dashboard_widgets'));
+        add_action('wp_ajax_nextsafar_save_screen_option', array($this, 'ajax_save_screen_option'));
+        add_action('wp_ajax_nextsafar_save_editor_options', array($this, 'ajax_save_editor_options')); // 🆕
         add_action('current_screen', array($this, 'set_page_title_for_hidden_pages'));
     }
 
@@ -1000,12 +1003,38 @@ class NextSafar_Admin {
         wp_enqueue_script('wp-ajax-response');
     }
 
+    /**
+     * 🆕 وایت‌لیست گزینه‌های «تعداد در هر صفحه»
+     * شامل لیست‌های NextSafar و لیست‌های native وردپرس
+     */
+    private function get_per_page_option_defaults($option) {
+        $static = array(
+            'nextsafar_items_per_page' => array('default' => 20,  'min' => 5, 'max' => 200),
+            'upload_per_page'          => array('default' => 20,  'min' => 5, 'max' => 200),
+            'users_per_page'           => array('default' => 20,  'min' => 5, 'max' => 200),
+            'edit_comments_per_page'   => array('default' => 20,  'min' => 5, 'max' => 200),
+            'plugins_per_page'         => array('default' => 999, 'min' => 5, 'max' => 999),
+        );
+
+        if (isset($static[$option])) {
+            return $static[$option];
+        }
+
+        // لیست‌های native وردپرس: edit_{post_type}_per_page و edit_{taxonomy}_per_page
+        if (preg_match('/^edit_([a-z0-9_]+)_per_page$/', $option, $m)) {
+            if (post_type_exists($m[1]) || taxonomy_exists($m[1])) {
+                return array('default' => 20, 'min' => 5, 'max' => 200);
+            }
+        }
+
+        return null;
+    }
+
     public function save_screen_option($status, $option, $value) {
-        if ('nextsafar_items_per_page' === $option) {
+        $defaults = $this->get_per_page_option_defaults($option);
+        if ($defaults) {
             $value = absint($value);
-            if ($value < 5) $value = 5;
-            if ($value > 200) $value = 200;
-            return $value;
+            return max($defaults['min'], min($defaults['max'], $value));
         }
         return $status;
     }
@@ -1018,16 +1047,214 @@ class NextSafar_Admin {
             wp_send_json_error(array('message' => 'Security check failed'));
         }
 
-        $option = isset($_POST['option']) ? sanitize_key($_POST['option']) : '';
-        $value = isset($_POST['value']) ? absint($_POST['value']) : 0;
+        $option   = isset($_POST['option']) ? sanitize_key($_POST['option']) : '';
+        $defaults = $this->get_per_page_option_defaults($option);
 
-        if ('nextsafar_items_per_page' === $option) {
-            if ($value < 5) $value = 5;
-            if ($value > 200) $value = 200;
-            update_user_meta(get_current_user_id(), $option, $value);
+        if (!$defaults) {
+            wp_send_json_error(array('message' => 'Invalid option'));
         }
 
-        wp_send_json_success(array('message' => 'Saved'));
+        $value = isset($_POST['value']) ? absint($_POST['value']) : 0;
+        $value = max($defaults['min'], min($defaults['max'], $value));
+
+        update_user_meta(get_current_user_id(), $option, $value);
+        wp_send_json_success(array('message' => 'Saved', 'value' => $value));
+    }
+
+    private function resolve_screen_context() {
+        $page      = isset($_POST['page']) ? sanitize_key($_POST['page']) : '';
+        $target    = isset($_POST['target']) ? sanitize_text_field(wp_unslash($_POST['target'])) : '';
+        $extra     = isset($_POST['extra']) ? sanitize_text_field(wp_unslash($_POST['extra'])) : '';
+        $post_type = isset($_POST['post_type']) ? sanitize_key($_POST['post_type']) : '';
+        $taxonomy  = isset($_POST['taxonomy']) ? sanitize_key($_POST['taxonomy']) : '';
+        $pagenow   = isset($_POST['pagenow']) ? sanitize_file_name(wp_unslash($_POST['pagenow'])) : '';
+        $post_id   = isset($_POST['post']) ? absint($_POST['post']) : 0;
+
+        // 🖼 صفحه‌ی Wrapper: تنظیمات باید مربوط به صفحه‌ی داخل iframe باشد
+        if ('nextsafar-wp-wrapper' === $page && '' !== $target) {
+            $target_query = array();
+            $query = parse_url($target, PHP_URL_QUERY);
+            if ($query) {
+                parse_str($query, $target_query);
+            }
+            if ($extra) {
+                $extra_params = array();
+                parse_str($extra, $extra_params);
+                $target_query = array_merge($target_query, $extra_params);
+            }
+
+            if (preg_match('/^[a-z0-9_-]+$/', $target)) {
+                $page    = sanitize_key($target);
+                $pagenow = 'admin.php';
+            } else {
+                $target_file = basename(strtok($target, '?'));
+                if ('admin.php' === $target_file && !empty($target_query['page'])) {
+                    $page = sanitize_key($target_query['page']);
+                } else {
+                    $page = '';
+                }
+                $pagenow = $target_file;
+            }
+
+            if (!$post_type && !empty($target_query['post_type'])) {
+                $post_type = sanitize_key($target_query['post_type']);
+            }
+            if (!$taxonomy && !empty($target_query['taxonomy'])) {
+                $taxonomy = sanitize_key($target_query['taxonomy']);
+            }
+            if (!$post_id && !empty($target_query['post'])) {
+                $post_id = absint($target_query['post']);
+            }
+        }
+
+        // ── ۱) صفحات NextSafar ──
+        if ($page) {
+            switch ($page) {
+                case 'nextsafar-admin':
+                    return array('type' => 'dashboard');
+
+                case 'nextsafar-posts':
+                case 'nextsafar-pages':
+                case 'nextsafar-cpt':
+                    return array('type' => 'per_page', 'option' => 'nextsafar_items_per_page');
+
+                case 'nextsafar-media':
+                    return array('type' => 'media_per_page');
+
+                case 'nextsafar-post-editor':
+                    $pt = $post_type ? $post_type : 'post';
+                    return array('type' => 'editor', 'post_type' => $pt, 'post_id' => $post_id);
+
+                case 'nextsafar-categories':
+                    return array(
+                        'type'  => 'links',
+                        'title' => 'تنظیمات مرتبط',
+                        'links' => $this->get_taxonomy_links('category'),
+                        'note'  => 'این صفحه همه‌ی دسته‌ها را یکجا نمایش می‌دهد؛ صفحه‌بندی در جدول پیشرفته وردپرس در دسترس است.',
+                    );
+
+                case 'nextsafar-cpt-taxonomy':
+                    return array(
+                        'type'  => 'links',
+                        'title' => 'تنظیمات مرتبط',
+                        'links' => $this->get_taxonomy_links($taxonomy),
+                        'note'  => 'این صفحه همه‌ی آیتم‌ها را یکجا نمایش می‌دهد؛ صفحه‌بندی در جدول پیشرفته وردپرس در دسترس است.',
+                    );
+
+                case 'nextsafar-news':
+                case 'nextsafar-news-manual':
+                case 'nextsafar-news-filter':
+                    return array(
+                        'type'  => 'links',
+                        'title' => 'تنظیمات اخبار',
+                        'links' => array(
+                            array(
+                                'url'   => admin_url('admin.php?page=nextsafar-news-settings'),
+                                'icon'  => 'settings',
+                                'label' => 'تنظیمات اخبار',
+                                'desc'  => 'کلیدهای API، زمان‌بندی و بازنویسی هوشمند',
+                            ),
+                            array(
+                                'url'   => admin_url('admin.php?page=nextsafar-news-filter'),
+                                'icon'  => 'tools',
+                                'label' => 'فیلترهای اخبار',
+                                'desc'  => 'قوانین پذیرش و رد خبر',
+                            ),
+                        ),
+                    );
+
+                case 'nextsafar-post-generator':
+                    return array(
+                        'type'  => 'links',
+                        'title' => 'تنظیمات تولید پست',
+                        'links' => array(
+                            array(
+                                'url'   => admin_url('admin.php?page=nextsafar-pg-settings'),
+                                'icon'  => 'settings',
+                                'label' => 'تنظیمات API',
+                                'desc'  => 'کلیدها و منابع تولید پست هوشمند',
+                            ),
+                        ),
+                    );
+
+                case 'nextsafar-news-settings':
+                case 'nextsafar-pg-settings':
+                case 'nextsafar-role-access':
+                case 'nextsafar-updates':
+                    return array(
+                        'type'    => 'empty',
+                        'message' => 'تنظیمات این صفحه در خود صفحه قرار دارد.',
+                        'hint'    => 'برای تغییر، از فرم‌های همین صفحه استفاده کنید.',
+                    );
+            }
+
+            return array('type' => 'empty');
+        }
+
+        // ── ۲) صفحات native وردپرس (مستقیم یا داخل Wrapper) ──
+        switch ($pagenow) {
+            case 'edit.php':
+                $pt = $post_type ? $post_type : 'post';
+                if (post_type_exists($pt)) {
+                    return array('type' => 'per_page', 'option' => 'edit_' . $pt . '_per_page');
+                }
+                break;
+
+            case 'edit-tags.php':
+                $tax = $taxonomy ? $taxonomy : 'category';
+                if (taxonomy_exists($tax)) {
+                    return array('type' => 'per_page', 'option' => 'edit_' . $tax . '_per_page');
+                }
+                break;
+
+            case 'post.php':
+            case 'post-new.php':
+                $pt = $post_type;
+                if (!$pt && $post_id) {
+                    $pt = get_post_type($post_id);
+                }
+                if (!$pt) {
+                    $pt = 'post';
+                }
+                if (post_type_exists($pt)) {
+                    return array('type' => 'editor', 'post_type' => $pt, 'post_id' => $post_id);
+                }
+                break;
+
+            case 'upload.php':
+                return array('type' => 'per_page', 'option' => 'upload_per_page');
+
+            case 'users.php':
+                return array('type' => 'per_page', 'option' => 'users_per_page');
+
+            case 'edit-comments.php':
+                return array('type' => 'per_page', 'option' => 'edit_comments_per_page');
+
+            case 'plugins.php':
+                return array('type' => 'per_page', 'option' => 'plugins_per_page');
+        }
+
+        return array('type' => 'empty');
+    }
+
+    /**
+     * لینک جدول پیشرفته‌ی تاکسونومی در وردپرس (داخل Wrapper)
+     */
+    private function get_taxonomy_links($taxonomy) {
+        $taxonomy = $taxonomy ? $taxonomy : 'category';
+        $target   = 'edit-tags.php?taxonomy=' . $taxonomy;
+        $url      = class_exists('NextSafar_WP_Pages_Wrapper')
+            ? NextSafar_WP_Pages_Wrapper::build_wrapper_url($target)
+            : admin_url($target);
+
+        return array(
+            array(
+                'url'   => $url,
+                'icon'  => 'category',
+                'label' => 'جدول پیشرفته‌ی دسته‌بندی‌ها',
+                'desc'  => 'صفحه‌بندی، ویرایش سریع و عملیات گروهی',
+            ),
+        );
     }
 
     public function ajax_get_screen_options() {
@@ -1038,89 +1265,122 @@ class NextSafar_Admin {
             wp_send_json_error(array('message' => 'Security check failed'));
         }
 
-        $screen = get_current_screen();
+        $context = $this->resolve_screen_context();
 
-        if (!$screen && isset($_POST['screen_id'])) {
-            $screen_id = sanitize_text_field(wp_unslash($_POST['screen_id']));
-            $screen = WP_Screen::get($screen_id);
-            if ($screen) {
-                set_current_screen($screen_id);
-            }
+        switch ($context['type']) {
+            case 'dashboard':
+                $html = $this->get_dashboard_options_html();
+                break;
+
+            case 'per_page':
+                $html = $this->get_per_page_options_html($context['option']);
+                break;
+
+            case 'media_per_page':
+                $html = $this->get_media_options_html();
+                break;
+
+            case 'editor':
+                $html = $this->get_editor_options_html($context['post_type'], $context['post_id']);
+                break;
+
+            case 'links':
+                $html = $this->get_links_options_html($context);
+                break;
+
+            default:
+                $html = $this->get_empty_options_html(
+                    isset($context['message']) ? $context['message'] : '',
+                    isset($context['hint']) ? $context['hint'] : ''
+                );
         }
 
-        if (!$screen && isset($_POST['page'])) {
-            $page = sanitize_key($_POST['page']);
-            $screen_id = 'toplevel_page_' . $page;
-            if (strpos($page, 'nextsafar-admin_page_') === false && strpos($page, 'toplevel_page_') === false) {
-                $screen_id = 'nextsafar-admin_page_' . $page;
-            }
-            $screen = WP_Screen::get($screen_id);
-        }
+        /**
+         * ماژول‌های دیگر می‌توانند تنظیمات صفحه‌ی خودشان را به دراپ‌داون اضافه کنند
+         */
+        $html = apply_filters('nextsafar_screen_options_html', $html, $context);
 
-        if (!$screen) {
-            $html = $this->get_screen_options_fallback();
-            wp_send_json_success(array('html' => $html));
-            return;
-        }
-
-        $list_pages = array(
-            'nextsafar-admin_page_nextsafar-posts',
-            'nextsafar-admin_page_nextsafar-pages',
-            'nextsafar-admin_page_nextsafar-media',
-            'nextsafar-admin_page_nextsafar-categories',
-        );
-
-        $is_list_page = in_array($screen->id, $list_pages, true)
-            || strpos($screen->id, 'nextsafar-cpt') !== false;
-        $is_dashboard = 'toplevel_page_nextsafar-admin' === $screen->id;
-
-        if ($is_list_page) {
-            $html = $this->get_list_page_options_html();
-        } elseif ($is_dashboard) {
-            $html = $this->get_dashboard_options_html();
-        } else {
-            $html = $this->get_default_options_html();
-        }
-
-        wp_send_json_success(array('html' => $html));
+        wp_send_json_success(array('html' => $html, 'type' => $context['type']));
     }
 
-    private function get_list_page_options_html() {
-        $current_per_page = absint(get_user_meta(get_current_user_id(), 'nextsafar_items_per_page', true));
-        if ($current_per_page < 5 || $current_per_page > 200) {
-            $current_per_page = 20;
+    /**
+     * پنل «تعداد در هر صفحه» — ذخیره در user meta از طریق AJAX
+     */
+    private function get_per_page_options_html($option) {
+        $defaults = $this->get_per_page_option_defaults($option);
+        if (!$defaults) {
+            return $this->get_empty_options_html();
         }
-        $nonce = wp_create_nonce('screen-options-nonce');
+
+        $current = absint(get_user_meta(get_current_user_id(), $option, true));
+        if ($current < $defaults['min'] || $current > $defaults['max']) {
+            $current = $defaults['default'];
+        }
 
         ob_start();
         ?>
-        <form id="nextsafar-screen-options-form" class="nextsafar-screen-options-form">
-            <fieldset>
-                <legend style="font-weight:600; margin-bottom:12px; color:var(--ns-text, #111827);">
-                    📊 تنظیمات صفحه‌بندی
-                </legend>
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                    <label for="nextsafar_items_per_page" style="font-size:13px; color:var(--ns-text-muted, #6b7280);">
-                        تعداد در هر صفحه:
-                    </label>
-                    <input type="number" step="1" min="5" max="200"
-                           id="nextsafar_items_per_page" name="per_page"
-                           value="<?php echo esc_attr($current_per_page); ?>"
-                           style="width:80px; padding:6px 10px; border:1px solid var(--ns-border, #e5e7eb); border-radius:6px; font-size:13px;">
-                    <span style="color:var(--ns-text-muted, #6b7280); font-size:13px;">آیتم</span>
+        <form id="nextsafar-screen-options-form" class="nextsafar-screen-options-form" data-apply="ajax">
+            <div class="screen-options-section">
+                <div class="screen-options-section-title">
+                    <?php NextSafar_Icons::display('tools', 15); ?>
+                    <span>تنظیمات صفحه‌بندی</span>
                 </div>
-                <small style="display:block; margin-top:8px; color:var(--ns-text-muted, #6b7280); font-size:11px;">
-                    💡 مقادیر بین ۵ تا ۲۰۰ مجاز است
-                </small>
-                <input type="hidden" name="wp_screen_options[option]" value="nextsafar_items_per_page">
-                <input type="hidden" name="wp_screen_options[value]" value="<?php echo esc_attr($current_per_page); ?>">
-                <input type="hidden" name="screenoptionnonce" value="<?php echo esc_attr($nonce); ?>">
-            </fieldset>
-            <p class="submit" style="margin-top:16px; margin-bottom:0;">
-                <button type="submit" class="button button-primary" style="width:100%;">
-                    ذخیره تنظیمات
-                </button>
-            </p>
+                <div class="screen-options-row">
+                    <label for="nextsafar-per-page-input">تعداد در هر صفحه</label>
+                    <div class="screen-options-input-wrap">
+                        <input type="number" step="1"
+                               id="nextsafar-per-page-input" name="per_page"
+                               min="<?php echo esc_attr($defaults['min']); ?>"
+                               max="<?php echo esc_attr($defaults['max']); ?>"
+                               value="<?php echo esc_attr($current); ?>">
+                        <span class="screen-options-unit">آیتم</span>
+                    </div>
+                </div>
+                <p class="screen-options-hint">
+                    مقدار مجاز: بین <?php echo esc_html($defaults['min']); ?> تا <?php echo esc_html($defaults['max']); ?> — پس از ذخیره، صفحه رفرش می‌شود.
+                </p>
+                <input type="hidden" name="option_name" value="<?php echo esc_attr($option); ?>">
+            </div>
+            <button type="submit" class="screen-options-submit">ذخیره تنظیمات</button>
+        </form>
+        <?php
+        return ob_get_clean();
+    }
+
+    /**
+     * پنل تنظیمات رسانه‌ها — اعمال از طریق پارامتر per_page در URL
+     * (هماهنگ با گرید رسانه در views/admin/pages/media.php)
+     */
+    private function get_media_options_html() {
+        $options = array(50, 100, 150, 200, 250, 300);
+        $current = isset($_POST['per_page']) ? absint($_POST['per_page']) : 0;
+        if (!in_array($current, $options, true)) {
+            $current = 50;
+        }
+
+        ob_start();
+        ?>
+        <form id="nextsafar-screen-options-form" class="nextsafar-screen-options-form" data-apply="url">
+            <div class="screen-options-section">
+                <div class="screen-options-section-title">
+                    <?php NextSafar_Icons::display('media', 15); ?>
+                    <span>تنظیمات نمایش رسانه‌ها</span>
+                </div>
+                <div class="screen-options-row">
+                    <label for="nextsafar-per-page-input">تعداد در هر صفحه</label>
+                    <div class="screen-options-input-wrap">
+                        <select id="nextsafar-per-page-input" name="per_page">
+                            <?php foreach ($options as $option) : ?>
+                                <option value="<?php echo esc_attr($option); ?>" <?php selected($current, $option); ?>>
+                                    <?php echo esc_html($option); ?> تصویر
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                </div>
+                <p class="screen-options-hint">این مقدار روی گرید رسانه‌های همین صفحه اعمال می‌شود.</p>
+            </div>
+            <button type="submit" class="screen-options-submit">اعمال تنظیمات</button>
         </form>
         <?php
         return ob_get_clean();
@@ -1130,86 +1390,367 @@ class NextSafar_Admin {
         $widgets  = array();
         $settings = array();
 
-        if ( class_exists( 'NextSafar_Dashboard_Content' ) ) {
+        if (class_exists('NextSafar_Dashboard_Content')) {
             $widgets  = NextSafar_Dashboard_Content::widget_registry();
             $settings = NextSafar_Dashboard_Content::widget_settings();
         }
 
         ob_start();
         ?>
-        <form id="nextsafar-screen-options-form" class="nextsafar-screen-options-form">
-            <fieldset>
-                <legend style="font-weight:600; margin-bottom:12px; color:var(--ns-text, #111827);">
-                    🎯 ویجت‌های داشبورد
-                </legend>
-                <p style="font-size:12px; color:var(--ns-text-muted, #6b7280); margin-bottom:12px;">
-                    ویجت‌هایی که می‌خواهید در داشبورد نمایش داده شوند:
-                </p>
+        <form id="nextsafar-screen-options-form" class="nextsafar-screen-options-form" data-apply="ajax">
+            <div class="screen-options-section">
+                <div class="screen-options-section-title">
+                    <?php NextSafar_Icons::display('widgets', 15); ?>
+                    <span>ویجت‌های داشبورد</span>
+                </div>
                 <?php if (empty($widgets)) : ?>
-                    <p style="color:var(--ns-text-muted, #6b7280); font-size:13px;">
-                        ویجتی برای تنظیم وجود ندارد.
-                    </p>
+                    <p class="screen-options-hint">ویجتی برای تنظیم وجود ندارد.</p>
                 <?php else : ?>
-                    <div style="display:flex; flex-direction:column; gap:4px;">
+                    <p class="screen-options-hint screen-options-hint-first">ویجت‌هایی که می‌خواهید در داشبورد نمایش داده شوند:</p>
+                    <div class="screen-options-checklist">
                         <?php foreach ($widgets as $widget_id => $title) :
                             $enabled = !isset($settings[$widget_id])
                                 || !isset($settings[$widget_id]['enabled'])
                                 || $settings[$widget_id]['enabled'];
-                        ?>
-                            <label style="display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:6px; cursor:pointer; transition:background 0.2s; margin:0;">
+                            ?>
+                            <label class="screen-options-check">
                                 <input type="checkbox" name="widgets[]"
                                        value="<?php echo esc_attr($widget_id); ?>"
-                                       <?php checked($enabled); ?>
-                                       style="accent-color:var(--ns-primary, #43abff); width:16px; height:16px;">
-                                <span style="font-size:13px; color:var(--ns-text, #111827);">
-                                    <?php echo esc_html($title); ?>
-                                </span>
+                                       <?php checked($enabled); ?>>
+                                <span><?php echo esc_html($title); ?></span>
                             </label>
                         <?php endforeach; ?>
                     </div>
                 <?php endif; ?>
-            </fieldset>
-            <p class="submit" style="margin-top:16px; margin-bottom:0;">
-                <button type="submit" class="button button-primary" style="width:100%;">
-                    ذخیره تنظیمات
-                </button>
-            </p>
+            </div>
+            <button type="submit" class="screen-options-submit">ذخیره تنظیمات</button>
         </form>
         <?php
         return ob_get_clean();
     }
 
-    private function get_default_options_html() {
+    /**
+     * پنل «دسترسی سریع به تنظیمات» برای صفحاتی که صفحه‌ی تنظیمات جدا دارند
+     */
+    private function get_links_options_html($context) {
+        $links = isset($context['links']) ? $context['links'] : array();
+        $title = !empty($context['title']) ? $context['title'] : 'تنظیمات مرتبط';
+
+        if (empty($links)) {
+            return $this->get_empty_options_html();
+        }
+
         ob_start();
         ?>
-        <div style="text-align:center; padding:20px; color:var(--ns-text-muted, #6b7280);">
-            <div style="font-size:32px; margin-bottom:8px;">⚙️</div>
-            <p style="font-size:13px; margin:0;">
-                تنظیمات صفحه‌ای برای این صفحه وجود ندارد.
-            </p>
+        <div class="screen-options-section">
+            <div class="screen-options-section-title">
+                <?php NextSafar_Icons::display('settings', 15); ?>
+                <span><?php echo esc_html($title); ?></span>
+            </div>
+            <div class="screen-options-links">
+                <?php foreach ($links as $link) : ?>
+                    <a class="screen-options-link" href="<?php echo esc_url($link['url']); ?>">
+                        <span class="screen-options-link-icon">
+                            <?php NextSafar_Icons::display(!empty($link['icon']) ? $link['icon'] : 'settings', 16); ?>
+                        </span>
+                        <span class="screen-options-link-text">
+                            <strong><?php echo esc_html($link['label']); ?></strong>
+                            <?php if (!empty($link['desc'])) : ?>
+                                <small><?php echo esc_html($link['desc']); ?></small>
+                            <?php endif; ?>
+                        </span>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+            <?php if (!empty($context['note'])) : ?>
+                <p class="screen-options-note"><?php echo esc_html($context['note']); ?></p>
+            <?php endif; ?>
         </div>
         <?php
         return ob_get_clean();
     }
 
-    private function get_screen_options_fallback() {
-        $page = isset($_GET['page']) ? sanitize_key($_GET['page']) : '';
+    /**
+     * حالت خالیِ استاندارد برای صفحاتی که واقعاً تنظیمی ندارند
+     */
+    private function get_empty_options_html($message = '', $hint = '') {
+        $message = $message ? $message : 'این صفحه تنظیمات قابل تغییر ندارد.';
 
-        if (strpos($page, 'nextsafar') !== false) {
-            if ($page === 'nextsafar-admin') {
-                return $this->get_dashboard_options_html();
-            } elseif (
-                strpos($page, 'nextsafar-posts') !== false ||
-                strpos($page, 'nextsafar-pages') !== false ||
-                strpos($page, 'nextsafar-media') !== false ||
-                strpos($page, 'nextsafar-cpt') !== false
-            ) {
-                return $this->get_list_page_options_html();
+        ob_start();
+        ?>
+        <div class="screen-options-empty">
+            <div class="screen-options-empty-icon">
+                <?php NextSafar_Icons::display('settings', 22); ?>
+            </div>
+            <p><?php echo esc_html($message); ?></p>
+            <?php if ($hint) : ?>
+                <small><?php echo esc_html($hint); ?></small>
+            <?php endif; ?>
+        </div>
+        <?php
+        return ob_get_clean();
+    }
+
+    /**
+     * 🆕 پنل تنظیمات ویرایشگر (افزودن/ویرایش نوشته و CPT)
+     * چیدمان ستون‌ها + نمایش/مخفی‌سازی پنل‌ها (metabox)
+     */
+    private function get_editor_options_html($post_type, $post_id) {
+        if (!post_type_exists($post_type)) {
+            return $this->get_empty_options_html();
+        }
+
+        $layout = absint(get_user_option('screen_layout_' . $post_type));
+        if ($layout < 1 || $layout > 2) {
+            $layout = 2;
+        }
+
+        $panels = $this->get_editor_panels($post_type, $post_id);
+
+        $hidden = get_user_option('metaboxhidden_' . $post_type);
+        if (!is_array($hidden)) {
+            $hidden = in_array($post_type, array('post', 'page', 'attachment'), true)
+                ? array('slugdiv', 'trackbacksdiv', 'postcustom', 'postexcerpt', 'commentstatusdiv', 'commentsdiv', 'authordiv', 'revisionsdiv')
+                : array('slugdiv');
+        }
+
+        ob_start();
+        ?>
+        <form id="nextsafar-screen-options-form" class="nextsafar-screen-options-form" data-apply="editor">
+            <div class="screen-options-section">
+                <div class="screen-options-section-title">
+                    <?php NextSafar_Icons::display('tools', 15); ?>
+                    <span>چیدمان صفحه</span>
+                </div>
+                <div class="screen-options-layout">
+                    <label class="screen-options-layout-opt">
+                        <input type="radio" name="layout" value="1" <?php checked($layout, 1); ?>>
+                        <span>۱ ستونه</span>
+                    </label>
+                    <label class="screen-options-layout-opt">
+                        <input type="radio" name="layout" value="2" <?php checked($layout, 2); ?>>
+                        <span>۲ ستونه</span>
+                    </label>
+                </div>
+            </div>
+
+            <?php if (!empty($panels)) : ?>
+                <div class="screen-options-section screen-options-section-gap">
+                    <div class="screen-options-section-title">
+                        <?php NextSafar_Icons::display('widgets', 15); ?>
+                        <span>پنل‌های صفحه</span>
+                    </div>
+                    <p class="screen-options-hint screen-options-hint-first">پنل‌هایی که می‌خواهید در ویرایشگر نمایش داده شوند:</p>
+                    <div class="screen-options-checklist">
+                        <?php foreach ($panels as $panel_id => $panel_title) : ?>
+                            <label class="screen-options-check">
+                                <input type="checkbox" name="panels[]"
+                                       value="<?php echo esc_attr($panel_id); ?>"
+                                       <?php checked(!in_array($panel_id, $hidden, true)); ?>>
+                                <span><?php echo esc_html($panel_title); ?></span>
+                            </label>
+                            <input type="hidden" name="known[]" value="<?php echo esc_attr($panel_id); ?>">
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            <?php endif; ?>
+
+            <input type="hidden" name="post_type" value="<?php echo esc_attr($post_type); ?>">
+            <button type="submit" class="screen-options-submit">ذخیره تنظیمات</button>
+        </form>
+        <?php
+        return ob_get_clean();
+    }
+
+    /**
+     * فهرست پنل‌های ویرایشگر: پنل‌های هسته + پنل‌های خود پلاگین
+     * (بدون اجرای هوک add_meta_boxes — امن برای AJAX)
+     */
+    private function get_editor_panels($post_type, $post_id) {
+        $panels = $this->get_editor_core_panels($post_type, $post_id);
+
+        foreach ($this->get_editor_plugin_panels($post_type) as $id => $title) {
+            if (!isset($panels[$id])) {
+                $panels[$id] = $title;
             }
         }
 
-        return $this->get_default_options_html();
+        return apply_filters('nextsafar_editor_panels', $panels, $post_type, $post_id);
     }
+
+    /**
+     * پنل‌های خود پلاگین به تفکیک post type (مطابق inc/metaboxes)
+     */
+    private function get_editor_plugin_panels($post_type) {
+        $panels = array();
+
+        $map = array(
+            'hotel' => array(
+                'hotel_info_metabox' => 'اطلاعات هتل',
+                'hotel_featured_box' => 'هتل برگزیده',
+            ),
+            'airport' => array(
+                'nextsafar_airport_info'       => 'اطلاعات فرودگاه',
+                'nextsafar_airport_facilities' => 'امکانات فرودگاه',
+                'nextsafar_airport_services'   => 'خدمات فرودگاه',
+                'nextsafar_airport_airlines'   => 'خطوط هوایی (ایرلاین‌ها)',
+            ),
+            'destination' => array(
+                'nextsafar_destination_info'  => 'اطلاعات مقصد گردشگری',
+                'nextsafar_destination_hours' => 'ساعات کاری',
+            ),
+            'restaurant' => array(
+                'nextsafar_restaurant_info'       => 'اطلاعات رستوران',
+                'nextsafar_restaurant_hours'      => 'ساعات کاری',
+                'nextsafar_restaurant_facilities' => 'امکانات رستوران',
+            ),
+            'hospital' => array(
+                'nextsafar_hospital_info'  => 'اطلاعات بیمارستان',
+                'nextsafar_hospital_hours' => 'ساعات کاری',
+            ),
+            'visa' => array(
+                'nextsafar_visa_banner'      => 'عکس بنر ویزا',
+                'nextsafar_visa_prices'      => 'قیمت‌های مختلف ویزا',
+                'nextsafar_visa_info'        => 'اطلاعات ویزا',
+                'nextsafar_visa_documents'   => 'مدارک مورد نیاز ویزا',
+                'nextsafar_visa_description' => 'توضیحات ویزا',
+            ),
+            'travelguide' => array(
+                'nextsafar_travelguide_info' => 'اطلاعات کامل راهنمای سفر',
+            ),
+            'travelnews' => array(
+                'nextsafar_news_source_info' => 'اطلاعات منبع خبر',
+                'nextsafar_news_filter_info' => 'اطلاعات فیلتر هوشمند',
+            ),
+        );
+
+        if (isset($map[$post_type])) {
+            $panels = $map[$post_type];
+        }
+
+        // گالری تصاویر
+        if (in_array($post_type, array('hotel', 'destination', 'flight', 'restaurant', 'airport', 'hospital', 'travelnews', 'post'), true)) {
+            $panels['nextsafar_entity_gallery'] = 'گالری تصاویر';
+        }
+
+        // پرچم کشور
+        if (in_array($post_type, array('airport', 'visa'), true)) {
+            $panels['nextsafar_country_flag'] = 'پرچم کشور';
+        }
+
+        // اطلاعات مکانی و سینک
+        if (in_array($post_type, array('hotel', 'airport', 'destination', 'restaurant', 'hospital', 'tour'), true)) {
+            $panels['ns_geo_sync'] = 'اطلاعات مکانی و سینک';
+        }
+
+        return $panels;
+    }
+
+    /**
+     * پنل‌های استاندارد هسته‌ی وردپرس (خارج از هوک add_meta_boxes ثبت می‌شوند)
+     */
+    private function get_editor_core_panels($post_type, $post_id) {
+        $panels = array();
+
+        $taxonomies = get_object_taxonomies($post_type, 'objects');
+        foreach ($taxonomies as $tax) {
+            if ('post_format' === $tax->name) {
+                continue;
+            }
+            $label = !empty($tax->labels->singular_name) ? $tax->labels->singular_name : $tax->label;
+            if ($tax->hierarchical) {
+                $panels[$tax->name . 'div'] = $label;
+            } else {
+                $panels['tagsdiv-' . $tax->name] = $label;
+            }
+        }
+
+        if (post_type_supports($post_type, 'thumbnail')) {
+            $panels['postimagediv'] = 'تصویر شاخص';
+        }
+        if (post_type_supports($post_type, 'excerpt')) {
+            $panels['postexcerpt'] = 'چکیده';
+        }
+        if (post_type_supports($post_type, 'author')) {
+            $panels['authordiv'] = 'نویسنده';
+        }
+        if (post_type_supports($post_type, 'comments')) {
+            $panels['commentstatusdiv'] = 'بحث';
+        }
+        if (post_type_supports($post_type, 'custom-fields')) {
+            $panels['postcustom'] = 'زمینه‌های دلخواه';
+        }
+        if (post_type_supports($post_type, 'revisions') && $post_id) {
+            $panels['revisionsdiv'] = 'بازبینی‌ها';
+        }
+
+        $panels['slugdiv'] = 'نامک';
+
+        $pto = get_post_type_object($post_type);
+        if ($pto && !empty($pto->hierarchical)) {
+            $panels['pageparentdiv'] = 'ویژگی‌های برگه';
+        }
+
+        if ('post' === $post_type) {
+            $panels['trackbacksdiv'] = 'ارسال بازتاب';
+            if (current_theme_supports('post-formats')) {
+                $panels['formatdiv'] = 'قالب نوشته';
+            }
+        }
+
+        if (defined('WPSEO_VERSION')) {
+            $panels['wpseo_meta'] = 'Yoast SEO';
+        }
+
+        return $panels;
+    }
+
+    /**
+     * 🆕 ذخیره‌ی تنظیمات ویرایشگر (چیدمان + پنل‌ها) در user meta
+     */
+    public function ajax_save_editor_options() {
+        if (!current_user_can('edit_posts')) {
+            wp_send_json_error(array('message' => 'Permission denied'));
+        }
+        if (empty($_POST['nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['nonce'])), 'nextsafar_dashboard_nonce')) {
+            wp_send_json_error(array('message' => 'Security check failed'));
+        }
+
+        $post_type = isset($_POST['post_type']) ? sanitize_key($_POST['post_type']) : '';
+        if (!post_type_exists($post_type)) {
+            wp_send_json_error(array('message' => 'Invalid post type'));
+        }
+
+        $user_id = get_current_user_id();
+
+        if (isset($_POST['layout'])) {
+            $layout = (1 === absint($_POST['layout'])) ? 1 : 2;
+            update_user_meta($user_id, 'screen_layout_' . $post_type, $layout);
+        }
+
+        if (isset($_POST['known']) && is_array($_POST['known'])) {
+            $known   = array_map('sanitize_key', wp_unslash($_POST['known']));
+            $visible = (isset($_POST['panels']) && is_array($_POST['panels']))
+                ? array_map('sanitize_key', wp_unslash($_POST['panels']))
+                : array();
+
+            $hidden = array_values(array_diff($known, $visible));
+
+            // پنل‌هایی که در این فرم نبودند را دست‌نخورده نگه دار
+            $existing = get_user_option('metaboxhidden_' . $post_type);
+            if (is_array($existing)) {
+                foreach ($existing as $h) {
+                    if (!in_array($h, $known, true)) {
+                        $hidden[] = $h;
+                    }
+                }
+            }
+
+            update_user_meta($user_id, 'metaboxhidden_' . $post_type, array_values(array_unique($hidden)));
+        }
+
+        wp_send_json_success(array('message' => 'Saved'));
+    }    
 
     public function ajax_save_dashboard_widgets() {
         if (!current_user_can('edit_posts')) {

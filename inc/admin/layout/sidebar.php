@@ -23,7 +23,7 @@ $plugin_menus = $core->external_menus ? $core->external_menus->get_plugin_menus(
 /* =========================================================
    🔐 دسترسی نقش‌محور: کدام منوها برای این کاربر مجاز است؟
 ========================================================== */
-$ns_can_access    = current_user_can( 'manage_options' );
+$ns_can_access    = nextsafar_is_full_admin();
 $ns_can_posts     = nextsafar_user_can_menu( 'admin.php?page=nextsafar-posts' );
 $ns_can_pages     = nextsafar_user_can_menu( 'admin.php?page=nextsafar-pages' );
 $ns_can_media     = nextsafar_user_can_menu( 'admin.php?page=nextsafar-media' );
@@ -394,8 +394,8 @@ function nextsafar_render_submenu( $submenus ) {
             </a>
             <?php endif; ?>
             <?php if ( $ns_can_plugins ) : $is_plugins_active = H::is( array( 'plugins.php', 'plugin-install.php', 'plugin-editor.php' ) ); ?>
-            <a href="<?php echo esc_url( H::url( 'plugins.php' ) ); ?>"
-               class="nextsafar-nav-item <?php echo $is_plugins_active ? 'active' : ''; ?>">
+            <a href="<?php echo esc_url( admin_url( 'plugins.php' ) ); ?>"
+            class="nextsafar-nav-item <?php echo $is_plugins_active ? 'active' : ''; ?>">
                 <span class="nextsafar-nav-icon"><?php H::icon( 'plugins' ); ?></span><span>افزونه‌ها</span>
             </a>
             <?php endif; ?>

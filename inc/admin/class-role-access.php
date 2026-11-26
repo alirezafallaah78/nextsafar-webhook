@@ -31,6 +31,22 @@ class NextSafar_Role_Access {
 
         add_action( 'admin_init', array( $this, 'restrict_page_access' ), 1 );
         add_action( 'admin_init', array( $this, 'maybe_set_defaults' ) );
+
+        // 🔒 مدیریت دسترسی فقط برای ادمین کل — گارد مرکزی (یک‌جا برای کل ذخیره‌ها)
+        add_action( 'admin_init', function () {
+            if ( nextsafar_is_full_admin() ) {
+                return; // ادمین کل مجاز است
+            }
+
+            $page   = isset( $_REQUEST['page'] ) ? sanitize_key( wp_unslash( $_REQUEST['page'] ) ) : '';
+            $method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( $_SERVER['REQUEST_METHOD'] ) : '';
+
+            // هر درخواست POST به صفحه‌ی دسترسی‌ها = ذخیره‌ی تنظیمات → فقط ادمین کل
+            if ( 'nextsafar-role-access' === $page && 'POST' === $method ) {
+                wp_die( 'شما اجازه دسترسی به این صفحه را ندارید.', 'خطای دسترسی', array( 'response' => 403 ) );
+            }
+        }, 0 );
+
     }
 
     /* =========================================================
@@ -38,10 +54,15 @@ class NextSafar_Role_Access {
     ========================================================= */
 
     public function register_access_page() {
+        
+        if ( ! nextsafar_is_full_admin() ) {
+            return; // منو برای غیرادمین ثبت نمی‌شود → دسترسی مستقیم به URL هم مسدود می‌شود
+        }
+
         add_submenu_page(
             'nextsafar-admin',
             'مدیریت دسترسی‌ها',
-            '🔐 دسترسی‌ها',
+            'دسترسی‌ها',
             'manage_options',
             'nextsafar-role-access',
             array( $this, 'render_access_page' )
@@ -49,6 +70,10 @@ class NextSafar_Role_Access {
     }
 
     public function render_access_page() {
+        if ( ! nextsafar_is_full_admin() ) {
+            wp_die( 'شما اجازه دسترسی به این صفحه را ندارید.', 'خطای دسترسی', array( 'response' => 403 ) );
+        }
+
         if ( ! current_user_can( 'manage_options' ) ) {
             wp_die( 'شما اجازه دسترسی به این صفحه را ندارید.', 'خطای دسترسی', array( 'response' => 403 ) );
         }

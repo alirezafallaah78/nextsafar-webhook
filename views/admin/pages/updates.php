@@ -4,7 +4,7 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-$page_title = 'Updates';
+$page_title = 'بروزرسانی‌ها';
 
 require NEXTSAFAR_PATH . 'inc/admin/layout/sidebar.php';
 
@@ -29,60 +29,60 @@ $data    = $updates->get_updates_data();
 
         <!-- Summary Cards -->
         <div class="nextsafar-updates-summary">
-            
+
             <div class="nextsafar-update-summary-card">
                 <div class="nextsafar-update-summary-icon nextsafar-update-icon-core">
-                    W
+                    <?php NextSafar_Icons::display( 'wordpress', 24 ); ?>
                 </div>
                 <div class="nextsafar-update-summary-info">
-                    <span>WordPress Core</span>
+                    <span>هسته وردپرس</span>
                     <strong>
                         <?php if ( $data['core']['available'] ) : ?>
-                            <span class="nextsafar-update-available">Update Available</span>
+                            <span class="nextsafar-update-available">به‌روزرسانی موجود است</span>
                         <?php else : ?>
-                            <span class="nextsafar-update-up-to-date">Up to date</span>
+                            <span class="nextsafar-update-up-to-date">به‌روز است</span>
                         <?php endif; ?>
                     </strong>
-                    <small>Version <?php echo esc_html( $data['core']['current_version'] ); ?></small>
+                    <small>نسخه <?php echo esc_html( $data['core']['current_version'] ); ?></small>
                 </div>
             </div>
 
             <div class="nextsafar-update-summary-card">
                 <div class="nextsafar-update-summary-icon nextsafar-update-icon-plugins">
-                    ⚙
+                    <?php NextSafar_Icons::display( 'plugins', 24 ); ?>
                 </div>
                 <div class="nextsafar-update-summary-info">
-                    <span>Plugins</span>
-                    <strong><?php echo number_format_i18n( $data['plugin_count'] ); ?> available</strong>
+                    <span>افزونه‌ها</span>
+                    <strong><?php echo number_format_i18n( $data['plugin_count'] ); ?> به‌روزرسانی موجود</strong>
                     <small>
-                        <?php echo count( get_plugins() ); ?> total installed
+                        <?php echo count( get_plugins() ); ?> افزونه نصب‌شده
                     </small>
                 </div>
             </div>
 
             <div class="nextsafar-update-summary-card">
                 <div class="nextsafar-update-summary-icon nextsafar-update-icon-themes">
-                    🎨
+                    <?php NextSafar_Icons::display( 'themes', 24 ); ?>
                 </div>
                 <div class="nextsafar-update-summary-info">
-                    <span>Themes</span>
-                    <strong><?php echo number_format_i18n( $data['theme_count'] ); ?> available</strong>
+                    <span>پوسته‌ها</span>
+                    <strong><?php echo number_format_i18n( $data['theme_count'] ); ?> به‌روزرسانی موجود</strong>
                     <small>
-                        <?php echo count( wp_get_themes() ); ?> total installed
+                        <?php echo count( wp_get_themes() ); ?> پوسته نصب‌شده
                     </small>
                 </div>
             </div>
 
             <div class="nextsafar-update-summary-card">
                 <div class="nextsafar-update-summary-icon nextsafar-update-icon-last">
-                    🕐
+                    <?php NextSafar_Icons::display( 'clock', 24 ); ?>
                 </div>
                 <div class="nextsafar-update-summary-info">
-                    <span>Last Checked</span>
+                    <span>آخرین بررسی</span>
                     <strong id="nextsafar-last-checked">
                         <?php echo esc_html( $data['last_checked'] ); ?>
                     </strong>
-                    <small>Updates check</small>
+                    <small>بررسی به‌روزرسانی‌ها</small>
                 </div>
             </div>
 
@@ -90,19 +90,19 @@ $data    = $updates->get_updates_data();
 
         <!-- WordPress Core Update -->
         <div class="nextsafar-panel nextsafar-update-section">
-            
+
             <div class="nextsafar-panel-header">
                 <div>
-                    <h2>WordPress Core</h2>
-                    <p>Current version: <?php echo esc_html( $data['core']['current_version'] ); ?></p>
+                    <h2>هسته وردپرس</h2>
+                    <p>نسخه فعلی: <?php echo esc_html( $data['core']['current_version'] ); ?></p>
                 </div>
                 <?php if ( $data['core']['available'] ) : ?>
                     <span class="nextsafar-update-badge nextsafar-update-badge-warning">
-                        Update Available
+                        به‌روزرسانی موجود است
                     </span>
                 <?php else : ?>
                     <span class="nextsafar-update-badge nextsafar-update-badge-success">
-                        Up to date
+                        به‌روز است
                     </span>
                 <?php endif; ?>
             </div>
@@ -112,30 +112,30 @@ $data    = $updates->get_updates_data();
                     <div class="nextsafar-core-update-info">
                         <div class="nextsafar-core-update-versions">
                             <div class="nextsafar-version-box">
-                                <span>Current</span>
+                                <span>فعلی</span>
                                 <strong><?php echo esc_html( $data['core']['current_version'] ); ?></strong>
                             </div>
                             <span class="nextsafar-version-arrow">→</span>
                             <div class="nextsafar-version-box nextsafar-version-new">
-                                <span>New</span>
+                                <span>جدید</span>
                                 <strong><?php echo esc_html( $data['core']['new_version'] ); ?></strong>
                             </div>
                         </div>
                         <div class="nextsafar-core-update-actions">
-                            <button 
-                                type="button" 
+                            <button
+                                type="button"
                                 class="nextsafar-primary-button nextsafar-update-core-btn"
                                 data-version="<?php echo esc_attr( $data['core']['new_version'] ); ?>"
                             >
-                                Update to WordPress <?php echo esc_html( $data['core']['new_version'] ); ?>
+                                به‌روزرسانی به وردپرس <?php echo esc_html( $data['core']['new_version'] ); ?>
                             </button>
                         </div>
                     </div>
                 <?php else : ?>
                     <div class="nextsafar-update-empty">
-                        <div class="nextsafar-update-empty-icon">✓</div>
-                        <h3>Your WordPress is up to date</h3>
-                        <p>You are running the latest version of WordPress.</p>
+                        <div class="nextsafar-update-empty-icon"><?php NextSafar_Icons::display( 'check', 32 ); ?></div>
+                        <h3>وردپرس شما به‌روز است</h3>
+                        <p>شما از آخرین نسخه وردپرس استفاده می‌کنید.</p>
                     </div>
                 <?php endif; ?>
             </div>
@@ -144,15 +144,15 @@ $data    = $updates->get_updates_data();
 
         <!-- Plugins Update -->
         <div class="nextsafar-panel nextsafar-update-section">
-            
+
             <div class="nextsafar-panel-header">
                 <div>
-                    <h2>Plugins</h2>
-                    <p>Manage your plugin updates.</p>
+                    <h2>افزونه‌ها</h2>
+                    <p>مدیریت به‌روزرسانی افزونه‌ها.</p>
                 </div>
                 <?php if ( $data['plugin_count'] > 0 ) : ?>
                     <span class="nextsafar-update-badge nextsafar-update-badge-warning">
-                        <?php echo $data['plugin_count']; ?> updates
+                        <?php echo $data['plugin_count']; ?> به‌روزرسانی
                     </span>
                 <?php endif; ?>
             </div>
@@ -161,17 +161,17 @@ $data    = $updates->get_updates_data();
                 <div class="nextsafar-update-toolbar">
                     <label class="nextsafar-update-select-all">
                         <input type="checkbox" id="nextsafar-select-all-plugins">
-                        <span>Select all plugins</span>
+                        <span>انتخاب همه افزونه‌ها</span>
                     </label>
                     <button type="button" class="nextsafar-primary-button" id="nextsafar-update-selected-plugins" disabled>
-                        Update Selected Plugins
+                        به‌روزرسانی افزونه‌های انتخاب‌شده
                     </button>
                 </div>
 
                 <div class="nextsafar-updates-list" id="nextsafar-plugins-list">
                     <?php foreach ( $data['plugins'] as $plugin ) : ?>
                         <div class="nextsafar-update-item nextsafar-plugin-update" data-plugin-file="<?php echo esc_attr( $plugin['file'] ); ?>">
-                            
+
                             <div class="nextsafar-update-item-checkbox">
                                 <input type="checkbox" class="nextsafar-plugin-checkbox" value="<?php echo esc_attr( $plugin['file'] ); ?>">
                             </div>
@@ -191,14 +191,14 @@ $data    = $updates->get_updates_data();
                                         </span>
                                     </div>
                                 </div>
-                                
+
                                 <div class="nextsafar-update-item-meta">
                                     <?php if ( ! empty( $plugin['author'] ) ) : ?>
                                         <span class="nextsafar-update-author">
-                                            By <?php echo wp_kses_post( $plugin['author'] ); ?>
+                                            توسط <?php echo wp_kses_post( $plugin['author'] ); ?>
                                         </span>
                                     <?php endif; ?>
-                                    
+
                                     <?php if ( ! empty( $plugin['compatibility'] ) ) : ?>
                                         <span class="nextsafar-update-compatibility nextsafar-update-compat-<?php echo esc_attr( $plugin['compatibility']['status'] ); ?>">
                                             <?php echo esc_html( $plugin['compatibility']['message'] ); ?>
@@ -208,7 +208,7 @@ $data    = $updates->get_updates_data();
 
                                 <?php if ( ! empty( $plugin['changelog'] ) ) : ?>
                                     <details class="nextsafar-update-changelog">
-                                        <summary>View changelog</summary>
+                                        <summary>مشاهده تغییرات</summary>
                                         <div class="nextsafar-changelog-content">
                                             <?php echo wp_kses_post( $plugin['changelog'] ); ?>
                                         </div>
@@ -219,7 +219,7 @@ $data    = $updates->get_updates_data();
                                     <div class="nextsafar-progress-bar">
                                         <div class="nextsafar-progress-fill" style="width: 0%;"></div>
                                     </div>
-                                    <span class="nextsafar-progress-text">Updating...</span>
+                                    <span class="nextsafar-progress-text">در حال به‌روزرسانی...</span>
                                 </div>
 
                                 <div class="nextsafar-update-status" style="display: none;"></div>
@@ -227,7 +227,7 @@ $data    = $updates->get_updates_data();
 
                             <div class="nextsafar-update-item-actions">
                                 <button type="button" class="nextsafar-secondary-button nextsafar-update-single-plugin">
-                                    Update
+                                    به‌روزرسانی
                                 </button>
                             </div>
 
@@ -236,9 +236,9 @@ $data    = $updates->get_updates_data();
                 </div>
             <?php else : ?>
                 <div class="nextsafar-update-empty">
-                    <div class="nextsafar-update-empty-icon">✓</div>
-                    <h3>All plugins are up to date</h3>
-                    <p>Your plugins are updated to the latest versions.</p>
+                    <div class="nextsafar-update-empty-icon"><?php NextSafar_Icons::display( 'check', 32 ); ?></div>
+                    <h3>همه افزونه‌ها به‌روز هستند</h3>
+                    <p>افزونه‌های شما به آخرین نسخه به‌روزرسانی شده‌اند.</p>
                 </div>
             <?php endif; ?>
 
@@ -246,15 +246,15 @@ $data    = $updates->get_updates_data();
 
         <!-- Themes Update -->
         <div class="nextsafar-panel nextsafar-update-section">
-            
+
             <div class="nextsafar-panel-header">
                 <div>
-                    <h2>Themes</h2>
-                    <p>Manage your theme updates.</p>
+                    <h2>پوسته‌ها</h2>
+                    <p>مدیریت به‌روزرسانی پوسته‌ها.</p>
                 </div>
                 <?php if ( $data['theme_count'] > 0 ) : ?>
                     <span class="nextsafar-update-badge nextsafar-update-badge-warning">
-                        <?php echo $data['theme_count']; ?> updates
+                        <?php echo $data['theme_count']; ?> به‌روزرسانی
                     </span>
                 <?php endif; ?>
             </div>
@@ -263,17 +263,17 @@ $data    = $updates->get_updates_data();
                 <div class="nextsafar-update-toolbar">
                     <label class="nextsafar-update-select-all">
                         <input type="checkbox" id="nextsafar-select-all-themes">
-                        <span>Select all themes</span>
+                        <span>انتخاب همه پوسته‌ها</span>
                     </label>
                     <button type="button" class="nextsafar-primary-button" id="nextsafar-update-selected-themes" disabled>
-                        Update Selected Themes
+                        به‌روزرسانی پوسته‌های انتخاب‌شده
                     </button>
                 </div>
 
                 <div class="nextsafar-updates-list" id="nextsafar-themes-list">
                     <?php foreach ( $data['themes'] as $theme ) : ?>
                         <div class="nextsafar-update-item nextsafar-theme-update" data-theme-slug="<?php echo esc_attr( $theme['slug'] ); ?>">
-                            
+
                             <div class="nextsafar-update-item-checkbox">
                                 <input type="checkbox" class="nextsafar-theme-checkbox" value="<?php echo esc_attr( $theme['slug'] ); ?>">
                             </div>
@@ -299,11 +299,11 @@ $data    = $updates->get_updates_data();
                                         </span>
                                     </div>
                                 </div>
-                                
+
                                 <div class="nextsafar-update-item-meta">
                                     <?php if ( ! empty( $theme['author'] ) ) : ?>
                                         <span class="nextsafar-update-author">
-                                            By <?php echo wp_kses_post( $theme['author'] ); ?>
+                                            توسط <?php echo wp_kses_post( $theme['author'] ); ?>
                                         </span>
                                     <?php endif; ?>
                                 </div>
@@ -312,7 +312,7 @@ $data    = $updates->get_updates_data();
                                     <div class="nextsafar-progress-bar">
                                         <div class="nextsafar-progress-fill" style="width: 0%;"></div>
                                     </div>
-                                    <span class="nextsafar-progress-text">Updating...</span>
+                                    <span class="nextsafar-progress-text">در حال به‌روزرسانی...</span>
                                 </div>
 
                                 <div class="nextsafar-update-status" style="display: none;"></div>
@@ -320,7 +320,7 @@ $data    = $updates->get_updates_data();
 
                             <div class="nextsafar-update-item-actions">
                                 <button type="button" class="nextsafar-secondary-button nextsafar-update-single-theme">
-                                    Update
+                                    به‌روزرسانی
                                 </button>
                             </div>
 
@@ -329,9 +329,9 @@ $data    = $updates->get_updates_data();
                 </div>
             <?php else : ?>
                 <div class="nextsafar-update-empty">
-                    <div class="nextsafar-update-empty-icon">✓</div>
-                    <h3>All themes are up to date</h3>
-                    <p>Your themes are updated to the latest versions.</p>
+                    <div class="nextsafar-update-empty-icon"><?php NextSafar_Icons::display( 'check', 32 ); ?></div>
+                    <h3>همه پوسته‌ها به‌روز هستند</h3>
+                    <p>پوسته‌های شما به آخرین نسخه به‌روزرسانی شده‌اند.</p>
                 </div>
             <?php endif; ?>
 

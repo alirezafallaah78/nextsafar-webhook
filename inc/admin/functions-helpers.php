@@ -169,3 +169,93 @@ if ( ! function_exists( 'nextsafar_refresh_lock' ) ) {
         return true;
     }
 }
+
+if ( ! function_exists( 'nextsafar_is_full_admin' ) ) {
+    /**
+     * فقط نقش administrator (ادمین کل). برای multisite، super admin هم مجاز است.
+     */
+    function nextsafar_is_full_admin( $user_id = 0 ) {
+        $user = $user_id ? get_userdata( $user_id ) : wp_get_current_user();
+        if ( ! $user || ! $user->exists() ) {
+            return false;
+        }
+        if ( function_exists( 'is_super_admin' ) && is_super_admin( $user->ID ) ) {
+            return true;
+        }
+        return in_array( 'administrator', (array) $user->roles, true );
+    }
+}
+
+if ( ! function_exists( 'nextsafar_get_all_admin_menus' ) ) {
+    /**
+     * همه‌ی منوهای ثبت‌شده‌ی وردپرس (core + افزونه‌ها + NextSafar) به‌همراه زیرمنوها.
+     * خروجی: آرایه‌ای از [ slug, title, icon, type, children[] ]
+     */
+    function nextsafar_get_all_admin_menus() {
+        global $menu, $submenu;
+        $items = array();
+        if ( empty( $menu ) || ! is_array( $menu ) ) {
+            return $items;
+        }
+
+        // صفحات داخلی NextSafar که نباید در لیست دسترسی باشند (helper/hidden)
+        $skip_slugs = array(
+            'admin.php?page=nextsafar-role-access', // خود صفحه‌ی دسترسی‌ها
+            'admin.php?page=nextsafar-wp-wrapper',
+            'admin.php?page=nextsafar-cpt',
+            'admin.php?page=nextsafar-cpt-taxonomy',
+            'admin.php?page=nextsafar-post-editor',
+        );
+
+        foreach ( $menu as $item ) {
+            if ( empty( $item[0] ) || empty( $item[2] ) ) {
+                continue;
+            }
+            // جداکننده‌ها
+            if ( isset( $item[4] ) && strpos( $item[4], 'wp-menu-separator' ) !== false ) {
+                continue;
+            }
+            $slug = $item[2];
+            if ( in_array( $slug, $skip_slugs, true ) ) {
+                continue;
+            }
+
+            $title = wp_strip_all_tags( $item[0] );
+            $title = trim( preg_replace( '/\s*\d+\s*$/', '', $title ) ); // حذف شمارنده‌ی آخر
+
+            // نوع: هسته / افزونه / NextSafar
+            $type = 'plugin';
+            if ( strpos( $slug, 'nextsafar' ) === 0 ) {
+                $type = 'nextsafar';
+            } elseif ( in_array( $slug, array( 'index.php','edit.php','upload.php','link-manager.php','edit-comments.php','themes.php','plugins.php','users.php','tools.php','options-general.php','edit.php?post_type=page' ), true ) ) {
+                $type = 'core';
+            }
+
+            $children = array();
+            if ( ! empty( $submenu[ $slug ] ) && is_array( $submenu[ $slug ] ) ) {
+                foreach ( $submenu[ $slug ] as $sub ) {
+                    if ( empty( $sub[0] ) || empty( $sub[2] ) ) {
+                        continue;
+                    }
+                    if ( in_array( $sub[2], $skip_slugs, true ) ) {
+                        continue;
+                    }
+                    $children[] = array(
+                        'slug'  => $sub[2],
+                        'title' => wp_strip_all_tags( $sub[0] ),
+                    );
+                }
+            }
+
+            $items[] = array(
+                'slug'     => $slug,
+                'title'    => $title,
+                'icon'     => isset( $item[6] ) ? $item[6] : '',
+                'type'     => $type,
+                'children' => $children,
+            );
+        }
+
+        return $items;
+    }
+}

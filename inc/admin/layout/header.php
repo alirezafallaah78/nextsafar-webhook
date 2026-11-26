@@ -274,36 +274,42 @@ $total_notifications = $pending_comments + $pending_updates;
             </div>
         </div>
 
-<!-- 🆕 Screen Options Button -->
-<?php
-$show_screen_options = true;
+        <!-- 🆕 Screen Options Button -->
+        <?php
+        $show_screen_options = true;
 
-// برای iframe ها نمایش نده
-if ( isset( $_GET['nextsafar_iframe'] ) ) {
-    $show_screen_options = false;
-}
-?>
+        // برای iframe ها نمایش نده
+        if ( isset( $_GET['nextsafar_iframe'] ) ) {
+            $show_screen_options = false;
+        }
+        ?>
 
-<?php if ( $show_screen_options ) : ?>
-<div class="topbar-screen-options">
-    <button type="button" class="screen-options-btn" id="nextsafar-screen-options-btn" title="تنظیمات صفحه">
-        <span class="topbar-icon">
-            <?php NextSafar_Icons::display( 'settings', 18 ); ?>
-        </span>
-    </button>
-    <div class="screen-options-dropdown" id="nextsafar-screen-options-dropdown">
-        <div class="screen-options-header">
-            <strong>⚙️ تنظیمات صفحه</strong>
-        </div>
-        <div class="screen-options-content" id="nextsafar-screen-options-content">
-            <div class="screen-options-loading">
-                <div class="nextsafar-spinner"></div>
-                <span>در حال بارگذاری...</span>
+        <?php if ( $show_screen_options ) : ?>
+        <div class="topbar-screen-options">
+            <button type="button" class="screen-options-btn" id="nextsafar-screen-options-btn" title="تنظیمات صفحه">
+                <span class="topbar-icon">
+                    <?php NextSafar_Icons::display( 'settings', 18 ); ?>
+                </span>
+            </button>
+            <div class="screen-options-dropdown" id="nextsafar-screen-options-dropdown">
+                <div class="screen-options-header">
+                    <span class="screen-options-header-icon">
+                        <?php NextSafar_Icons::display( 'settings', 16 ); ?>
+                    </span>
+                    <div class="screen-options-header-text">
+                        <strong>تنظیمات صفحه</strong>
+                        <span class="screen-options-page-name"><?php echo esc_html( $section_name ); ?></span>
+                    </div>
+                </div>
+                <div class="screen-options-content" id="nextsafar-screen-options-content">
+                    <div class="screen-options-loading">
+                        <div class="screen-options-spinner"></div>
+                        <span>در حال بارگذاری...</span>
+                    </div>
+                </div>
             </div>
         </div>
-    </div>
-</div>
-<?php endif; ?>       
+        <?php endif; ?>
 
         <!-- User Menu -->
         <div class="topbar-user-menu" id="nextsafar-user-menu">

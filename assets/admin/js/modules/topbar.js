@@ -72,7 +72,9 @@ if (document.readyState === "loading") {
 }
 
 /**
- * 🎯 NextSafar Screen Options Manager
+ * 🎯 NextSafar Screen Options Manager (v2)
+ * تنها کنترل‌کننده‌ی دراپ‌داون «تنظیمات صفحه» در هدر.
+ * نسخه‌ی قدیمی و تکراری این ماژول از admin.js حذف شده است.
  */
 (function ($) {
   "use strict";
@@ -80,34 +82,51 @@ if (document.readyState === "loading") {
   const ScreenOptions = {
     isOpen: false,
     isLoading: false,
+    requestSeq: 0,
 
     init() {
       this.bindEvents();
     },
 
     bindEvents() {
-      // کلیک روی دکمه
+      // باز/بسته کردن دراپ‌داون
       $(document).on("click", "#nextsafar-screen-options-btn", (e) => {
         e.preventDefault();
         e.stopPropagation();
         this.toggle();
       });
 
-      // کلیک خارج از dropdown
+      // کلیک بیرون از دراپ‌داون → بسته شود
       $(document).on("click", (e) => {
-        if (!$(e.target).closest(".topbar-screen-options").length) {
+        if (this.isOpen && !$(e.target).closest(".topbar-screen-options").length) {
           this.close();
         }
       });
 
-      // Escape key
+      // Escape → بسته شود
       $(document).on("keydown", (e) => {
         if (e.key === "Escape" && this.isOpen) {
           this.close();
         }
       });
 
-      // Submit فرم
+      // با باز شدن منوی کاربر یا اعلان‌ها، این دراپ بسته شود.
+      // (capture چون هندلر آن دکمه‌ها stopPropagation می‌کند)
+      document.addEventListener(
+        "click",
+        (e) => {
+          if (
+            this.isOpen &&
+            e.target instanceof Element &&
+            e.target.closest("#nextsafar-user-trigger, #nextsafar-notification-btn")
+          ) {
+            this.close();
+          }
+        },
+        true,
+      );
+
+      // ثبت فرم تنظیمات
       $(document).on("submit", "#nextsafar-screen-options-form", (e) => {
         e.preventDefault();
         this.submitForm(e.target);
@@ -123,110 +142,113 @@ if (document.readyState === "loading") {
     },
 
     open() {
-      const $dropdown = $("#nextsafar-screen-options-dropdown");
+      // بستن بقیه دراپ‌داون‌های هدر از طریق ماژول خودشان
+      if (window.NextSafarNotifications) window.NextSafarNotifications.close();
+      if (window.NextSafarTopbar) window.NextSafarTopbar.closeUserMenu();
 
-      // بستن dropdown notification
-      $("#nextsafar-notification-dropdown").removeClass("open");
-      $("#nextsafar-user-dropdown").removeClass("open");
-
-      $dropdown.addClass("open");
+      $("#nextsafar-screen-options-dropdown").addClass("is-open");
       this.isOpen = true;
 
-      // لود محتوا اگر قبلاً لود نشده
-      if (
-        !this.isLoading &&
-        $dropdown.find(".screen-options-form-loaded").length === 0
-      ) {
-        this.loadContent();
-      }
+      // هر بار باز شدن، محتوا تازه لود می‌شود (مقادیر همیشه به‌روز)
+      this.loadContent();
     },
 
     close() {
-      $("#nextsafar-screen-options-dropdown").removeClass("open");
+      $("#nextsafar-screen-options-dropdown").removeClass("is-open");
       this.isOpen = false;
+    },
+
+    getAjaxConfig() {
+      return {
+        url:
+          typeof nextsafarAdmin !== "undefined" && nextsafarAdmin.ajaxUrl
+            ? nextsafarAdmin.ajaxUrl
+            : typeof ajaxurl !== "undefined"
+              ? ajaxurl
+              : "",
+        nonce:
+          typeof nextsafarAdmin !== "undefined" && nextsafarAdmin.dashboardNonce
+            ? nextsafarAdmin.dashboardNonce
+            : "",
+      };
+    },
+
+    // 🆕 ارسال کاملِ context صفحه تا سرور بتواند تنظیمات درست را برگرداند
+    getPageContext() {
+      const params = new URLSearchParams(window.location.search);
+      const ctx = {
+        page: params.get("page") || "",
+        target: params.get("target") || "",
+        extra: params.get("extra") || "",
+        post_type: params.get("post_type") || "",
+        taxonomy: params.get("taxonomy") || "",
+        per_page: params.get("per_page") || "",
+        post: params.get("post") || "",
+        pagenow: window.location.pathname.split("/").pop() || "",
+        screen_id: "",
+      };
+
+      // screen_id از body class صفحات وردپرس (مثل nextsafar-admin_page_nextsafar-posts)
+      const bodyClasses = document.body.className.split(/\s+/);
+      for (const cls of bodyClasses) {
+        if (cls.indexOf("page_") !== -1) {
+          ctx.screen_id = cls;
+          break;
+        }
+      }
+
+      return ctx;
     },
 
     loadContent() {
       if (this.isLoading) return;
 
-      this.isLoading = true;
       const $content = $("#nextsafar-screen-options-content");
+      if (!$content.length) return;
 
-      // بررسی وجود nextsafarAdmin
-      if (typeof nextsafarAdmin === "undefined" || !nextsafarAdmin.ajaxUrl) {
+      const cfg = this.getAjaxConfig();
+      if (!cfg.url || !cfg.nonce) {
         $content.html(
-          '<p style="color:red; text-align:center;">خطا: تنظیمات لود نشد</p>',
+          '<div class="screen-options-empty screen-options-error"><p>خطا: اطلاعات امنیتی لود نشده است. صفحه را رفرش کنید.</p></div>',
         );
-        this.isLoading = false;
         return;
       }
 
-      // 🎯 استخراج screen_id از body class یا $_GET
-      let screenId = "";
+      this.isLoading = true;
+      const seq = ++this.requestSeq;
 
-      // روش ۱: از wp.screen (اگر موجود باشد)
-      if (typeof wp !== "undefined" && wp.screen && wp.screen.id) {
-        screenId = wp.screen.id;
-      }
-
-      // روش ۲: از body class
-      if (!screenId) {
-        const bodyClasses = document.body.className.split(" ");
-        for (let cls of bodyClasses) {
-          if (cls.includes("page_") || cls.includes("toplevel_page_")) {
-            screenId = cls;
-            break;
-          }
-        }
-      }
-
-      // روش ۳: از URL parameter
-      if (!screenId) {
-        const urlParams = new URLSearchParams(window.location.search);
-        const page = urlParams.get("page");
-        if (page) {
-          if (page === "nextsafar-admin") {
-            screenId = "toplevel_page_nextsafar-admin";
-          } else {
-            screenId = "nextsafar-admin_page_" + page;
-          }
-        }
-      }
-
-      // 🎯 استخراج page از URL
-      const urlParams = new URLSearchParams(window.location.search);
-      const page = urlParams.get("page") || "";
+      $content.html(
+        '<div class="screen-options-loading"><div class="screen-options-spinner"></div><span>در حال بارگذاری...</span></div>',
+      );
 
       $.ajax({
-        url: nextsafarAdmin.ajaxUrl,
+        url: cfg.url,
         type: "POST",
-        data: {
-          action: "nextsafar_get_screen_options",
-          nonce: nextsafarAdmin.dashboardNonce,
-          screen_id: screenId, // 🆕 ارسال screen_id
-          page: page, // 🆕 ارسال page
-        },
+        data: Object.assign(
+          {
+            action: "nextsafar_get_screen_options",
+            nonce: cfg.nonce,
+          },
+          this.getPageContext(),
+        ),
         success: (response) => {
-          if (response.success) {
-            $content.html(
-              response.data.html +
-                '<div class="screen-options-form-loaded"></div>',
-            );
+          if (seq !== this.requestSeq) return;
+          if (response && response.success && response.data && response.data.html) {
+            $content.html(response.data.html);
           } else {
             $content.html(
-              '<p style="color:red; text-align:center;">خطا: ' +
-                (response.data.message || "نامشخص") +
-                "</p>",
+              '<div class="screen-options-empty screen-options-error"><p>خطا در دریافت تنظیمات این صفحه.</p></div>',
             );
           }
         },
         error: () => {
+          if (seq !== this.requestSeq) return;
           $content.html(
-            '<p style="color:red; text-align:center;">خطا در ارتباط با سرور</p>',
+            '<div class="screen-options-empty screen-options-error"><p>خطا در ارتباط با سرور</p></div>',
           );
         },
         complete: () => {
-          this.isLoading = false;
+          if (seq === this.requestSeq) this.isLoading = false;
         },
       });
     },
@@ -235,15 +257,10 @@ if (document.readyState === "loading") {
       const $form = $(form);
       const $button = $form.find('button[type="submit"]');
       const originalText = $button.text();
+      const cfg = this.getAjaxConfig();
 
-      $button.prop("disabled", true).text("در حال ذخیره...");
-
-      // تشخیص نوع صفحه
-      const isDashboard = $form.find('input[name="widgets[]"]').length > 0;
-      const isListPage = $form.find('input[name="per_page"]').length > 0;
-
-      if (isDashboard) {
-        // ذخیره تنظیمات ویجت‌های داشبورد
+      // ── ۱) ویجت‌های داشبورد ──
+      if ($form.find('input[name="widgets[]"]').length > 0) {
         const enabledWidgets = $form
           .find('input[name="widgets[]"]:checked')
           .map(function () {
@@ -251,93 +268,140 @@ if (document.readyState === "loading") {
           })
           .get();
 
+        $button.prop("disabled", true).text("در حال ذخیره...");
+
         $.ajax({
-          url: nextsafarAdmin.ajaxUrl,
+          url: cfg.url,
           type: "POST",
           data: {
             action: "nextsafar_save_dashboard_widgets",
-            nonce: nextsafarAdmin.dashboardNonce,
+            nonce: cfg.nonce,
             widgets: enabledWidgets,
           },
           success: (response) => {
-            if (response.success) {
-              this.showSuccess($button, "ذخیره شد!");
-              setTimeout(() => {
-                window.location.reload();
-              }, 800);
+            if (response && response.success) {
+              this.showSuccess($button);
+              setTimeout(() => window.location.reload(), 700);
             } else {
               this.showError($button, originalText);
             }
           },
-          error: () => {
-            this.showError($button, originalText);
-          },
+          error: () => this.showError($button, originalText),
         });
-      } else if (isListPage) {
-        // ذخیره تنظیمات صفحه‌بندی
-        const perPage = parseInt(
-          $form.find('input[name="per_page"]').val(),
-          10,
-        );
+        return;
+      }
 
-        if (perPage < 5 || perPage > 200) {
-          alert("تعداد باید بین ۵ تا ۲۰۰ باشد");
-          $button.prop("disabled", false).text(originalText);
-          return;
-        }
+      // ── ۲) تنظیماتی که از طریق URL اعمال می‌شوند (مثل per_page رسانه‌ها) ──
+      if ($form.data("apply") === "url") {
+        const value = $form.find('[name="per_page"]').val();
+        if (!value) return;
+        const url = new URL(window.location.href);
+        url.searchParams.set("per_page", value);
+        url.searchParams.delete("paged");
+        this.showSuccess($button);
+        setTimeout(() => {
+          window.location.href = url.toString();
+        }, 400);
+        return;
+      }
 
-        // شبیه‌سازی submit فرم وردپرس
-        const formData = new FormData();
-        formData.append("wp_screen_options[value]", perPage);
-        formData.append(
-          "wp_screen_options[option]",
-          "nextsafar_items_per_page",
-        );
-        formData.append(
-          "screenoptionnonce",
-          $form.find('input[name="screenoptionnonce"]').val() || "",
-        );
-        formData.append("screen-options-apply", "1");
+      // ── 🆕 تنظیمات ویرایشگر (چیدمان ستون‌ها + پنل‌ها) ──
+      if ($form.data("apply") === "editor") {
+        const editorData = {
+          action: "nextsafar_save_editor_options",
+          nonce: cfg.nonce,
+          post_type: $form.find('[name="post_type"]').val(),
+          layout: $form.find('[name="layout"]:checked').val() || "2",
+          panels: $form
+            .find('input[name="panels[]"]:checked')
+            .map(function () {
+              return this.value;
+            })
+            .get(),
+          known: $form
+            .find('input[name="known[]"]')
+            .map(function () {
+              return this.value;
+            })
+            .get(),
+        };
+
+        $button.prop("disabled", true).text("در حال ذخیره...");
 
         $.ajax({
-          url: window.location.href,
+          url: cfg.url,
           type: "POST",
-          data: formData,
-          processData: false,
-          contentType: false,
-          success: () => {
-            this.showSuccess($button, "ذخیره شد!");
-            setTimeout(() => {
-              window.location.reload();
-            }, 800);
+          data: editorData,
+          success: (response) => {
+            if (response && response.success) {
+              this.showSuccess($button);
+              setTimeout(() => window.location.reload(), 700);
+            } else {
+              this.showError($button, originalText);
+            }
           },
-          error: () => {
-            this.showError($button, originalText);
-          },
+          error: () => this.showError($button, originalText),
         });
+        return;
       }
+
+      // ── ۳) ذخیره «تعداد در هر صفحه» در user meta (لیست‌های NextSafar و وردپرس) ──
+      const $input = $form.find('[name="per_page"]');
+      if (!$input.length) return;
+
+      const min = parseInt($input.attr("min"), 10) || 5;
+      const max = parseInt($input.attr("max"), 10) || 200;
+      const value = parseInt($input.val(), 10);
+
+      if (isNaN(value) || value < min || value > max) {
+        alert("تعداد باید بین " + min + " تا " + max + " باشد");
+        return;
+      }
+
+      const option =
+        $form.find('[name="option_name"]').val() || "nextsafar_items_per_page";
+
+      $button.prop("disabled", true).text("در حال ذخیره...");
+
+      $.ajax({
+        url: cfg.url,
+        type: "POST",
+        data: {
+          action: "nextsafar_save_screen_option",
+          nonce: cfg.nonce,
+          option: option,
+          value: value,
+        },
+        success: (response) => {
+          if (response && response.success) {
+            this.showSuccess($button);
+            setTimeout(() => window.location.reload(), 700);
+          } else {
+            this.showError($button, originalText);
+          }
+        },
+        error: () => this.showError($button, originalText),
+      });
     },
 
-    showSuccess($button, text) {
-      $button.css("background", "#16a34a").text("✓ " + text);
+    showSuccess($button) {
+      $button.addClass("is-success").text("✓ ذخیره شد");
     },
 
     showError($button, originalText) {
-      $button.css("background", "#dc2626").text("خطا!");
+      $button.addClass("is-error").text("خطا!");
       setTimeout(() => {
         $button
           .prop("disabled", false)
-          .css("background", "")
+          .removeClass("is-error")
           .text(originalText);
       }, 2000);
     },
   };
 
-  // Initialize
   $(document).ready(() => {
     ScreenOptions.init();
   });
 
-  // Export to global
   window.NextSafarScreenOptions = ScreenOptions;
 })(jQuery);
